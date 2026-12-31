@@ -243,7 +243,7 @@
     return '<span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + side + "</span>" +
       '<span class="mono"> ' + I.formatUSD(size) + " @ " + fmtPrice(p.entry) + "</span>" +
       '<span class="pf-stop mono">Stop ' + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</span>" +
-      '<span class="pf-stop mono">' + (has(p.tp) ? "TP " + fmtPrice(p.tp) : "Sin TP") + "</span>" + badge(p) +
+      '<span class="pf-stop pf-tp mono">' + (has(p.tp) ? "TP " + fmtPrice(p.tp) + " · " + I.formatSignedUSD(window.RPShared.levelInfo(p, p.tp).usd) + " si toca" : "Sin TP") + "</span>" + badge(p) +
       '<span class="mono ' + I.pnlClass(c.unreal + c.openPartial) + '">' + I.formatSignedUSD(c.unreal + c.openPartial) + "</span>";
   }
 
@@ -510,7 +510,7 @@
   function levelsHtml(p, sym, strategyStopText) {
     const sl = p.stop, tp = window.RPShared.targetPrice(p);
     let partial = "";
-    if (!has(tp) && has(p.tp1) && !p.partial) {
+    if (has(p.tp1) && !p.partial && (!has(tp) || (tp - p.tp1) * p.dir > 0)) {
       partial = '<div class="level-note">La estrategia vende la mitad en ' + fmtPrice(p.tp1) + " y luego sigue el precio.</div>";
     }
     return '<div class="levels-box">' +
@@ -518,8 +518,8 @@
         (has(sl) ? fmtPrice(sl) : "Sin SL") + (p.userSl ? badge({ edited: true }) : "") + "</b>" +
         '<small class="mono">' + (has(sl) ? levelStats(p, sl) + " si se toca" + (strategyStopText ? " · " + strategyStopText : "") : "Sin stop fijo") + "</small></div></div>" +
       '<div class="level-row tp"><span class="level-name">Take Profit</span><div><b class="mono">' +
-        (has(tp) ? fmtPrice(tp) : "Sin TP") + (p.userTp ? badge({ edited: true }) : "") + "</b>" +
-        '<small class="mono">' + (has(tp) ? levelStats(p, tp) + " si se toca" : "Esta posición no tiene Take Profit") + "</small></div></div>" +
+        (has(tp) ? "TP " + fmtPrice(tp) + " · " + I.formatSignedUSD(window.RPShared.levelInfo(p, tp).usd) + " si toca" : "Sin TP") + (p.userTp ? badge({ edited: true }) : "") + "</b>" +
+        '<small class="mono">' + (has(tp) ? "Movimiento: " + I.formatSignedPct(window.RPShared.levelInfo(p, tp).pct) + (p.userTp ? " · TP editado por ti" : " · TP automático") : "Esta posición no tiene Take Profit") + "</small></div></div>" +
       partial +
       '<button class="pf-btn edit-sltp-btn" data-coin="' + sym + '" type="button">Editar SL / TP</button>' +
       "</div>";

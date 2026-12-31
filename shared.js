@@ -5,6 +5,7 @@
 // capped by available cash (realized balance minus notionals locked in open positions).
 (function (root) {
   const N_COINS = 12;
+  const autoTakeProfit = (root.RPEngine || (typeof require === "function" && typeof module !== "undefined" ? require("./engine.js") : null)).autoTakeProfit;
 
   function openPos(sym, s, px, a, notional, fee, p, i, t) {
     const units = notional / px;
@@ -36,6 +37,8 @@
         pos.trail_on = true;
       }
     }
+    // Mismo cálculo que engine.js. El usuario puede cambiarlo desde "Editar SL / TP".
+    pos.tp = autoTakeProfit(pos, a);
     pos.baseStop = pos.stop;
     pos.baseStopReason = pos.stop_reason;
     pos.baseTp = pos.tp;
@@ -197,6 +200,12 @@
               c.pos = null; exited = true;
             }
           } else if (!exited) {
+            if (pos.tp !== null && (favor - pos.tp) * dr >= 0 &&
+                pos.tp1 !== null && !pos.partial && (pos.tp - pos.tp1) * dr > 0) {
+              const ppx = (op - pos.tp1) * dr >= 0 ? op : pos.tp1;
+              bal += partialClose(pos, ppx, fee);
+              pos.partial = true;
+            }
             if (pos.tp !== null && (favor - pos.tp) * dr >= 0) {
               const px = (op - pos.tp) * dr >= 0 ? op : pos.tp;
               record(c, pos, px, i, T, "take_profit");

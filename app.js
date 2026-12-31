@@ -25,7 +25,7 @@
     stop: "Stop Loss",
     breakeven: "Breakeven",
     trailing_stop: "Trailing Stop",
-    take_profit: "Take Profit",
+    take_profit: "Take profit",
     time_stop: "Tiempo límite",
     max_hold: "Máx. 6 horas",
     no_progress: "Sin avance",

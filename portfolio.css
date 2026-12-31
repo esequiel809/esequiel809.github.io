@@ -87,6 +87,7 @@
 .pf-side.long, .feed-side.long { background: var(--bull-bg); color: var(--bull); }
 .pf-side.short, .feed-side.short { background: var(--bear-bg); color: var(--bear); }
 .pf-stop { color: var(--text-1); }
+.pf-stop.pf-tp { color: #34D399; }
 .coin-stats { display: grid; grid-template-columns: auto auto 1fr; gap: 10px; margin-top: 9px; }
 .coin-stats span { display: flex; flex-direction: column; }
 .coin-stats small { font-size: 10px; color: var(--text-2); }

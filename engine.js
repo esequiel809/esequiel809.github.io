@@ -223,7 +223,30 @@
         pos.trail_on = true;
       }
     }
+    pos.tp = autoTakeProfit(pos, a);
     return pos;
+  }
+
+  // Take Profit automático, común a la app y a la cuenta compartida.
+  // Se fija al abrir la operación y no cambia cuando el stop sube (breakeven o trailing).
+  // - Con stop: entrada ± 1.5 × distancia al Stop Loss inicial.
+  // - Sin stop: entrada ± 2 × ATR(14) conocido al entrar.
+  // - Un TP explícito de la estrategia se conserva.
+  // - Binance 15m (memecoin): un TP a +12% cerraría todo antes de vender la mitad en +15%.
+  //   Se conservan sus reglas y se añade un TP final para el resto en +15% + 12% = +27%,
+  //   de modo que la venta parcial, el breakeven y el trailing siguen funcionando.
+  function autoTakeProfit(pos, a) {
+    if (pos.tp !== null && pos.tp !== undefined) return pos.tp;
+    const s = pos.dir, px = pos.entry;
+    const hasStop = pos.stop !== null && pos.stop !== undefined && isFinite(pos.stop) && pos.stop !== px;
+    const dist = hasStop ? 1.5 * Math.abs(px - pos.stop) : 2 * a;
+    let tp = px + s * dist;
+    if (pos.tp1 !== null && pos.tp1 !== undefined && (tp - pos.tp1) * s <= 0) {
+      tp = pos.tp1 + s * dist;
+    }
+    // Un precio de venta en corto no puede ser cero ni negativo.
+    if (s === -1 && tp <= 0) tp = px * 0.0001;
+    return tp;
   }
 
   function partialClose(pos, px, fee, bal) {
@@ -312,6 +335,12 @@
           bal = closePos(pos, px, fee, bal, trades, i, pos.stop_reason, record);
           pos = null;
           exited = true;
+        }
+        if (!exited && pos.tp !== null && (favor - pos.tp) * dr >= 0 &&
+            pos.tp1 !== null && !pos.partial && (pos.tp - pos.tp1) * dr > 0) {
+          const ppx = (op - pos.tp1) * dr >= 0 ? op : pos.tp1;
+          bal = partialClose(pos, ppx, fee, bal);
+          pos.partial = true;
         }
         if (!exited) {
           if (pos.tp !== null && (favor - pos.tp) * dr >= 0) {
@@ -474,7 +503,7 @@
     return rows;
   }
 
-  const api = { computeIndicators, simulate, computeStats, lowerBound, monthlyBacktest };
+  const api = { computeIndicators, simulate, computeStats, lowerBound, monthlyBacktest, autoTakeProfit };
   root.RPEngine = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
