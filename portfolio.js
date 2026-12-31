@@ -312,10 +312,11 @@
     if (!pf.eqChart) {
       pf.eqChart = LightweightCharts.createChart(box, {
         width: box.clientWidth, height: 180,
-        layout: { background: { type: "solid", color: "transparent" }, textColor: "#767E96", fontSize: 10 },
+        layout: { background: { type: "solid", color: "transparent" }, textColor: "#767E96", fontSize: 10, attributionLogo: false },
         grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.04)" } },
         rightPriceScale: { borderColor: "rgba(212,175,55,0.16)" },
-        timeScale: { borderColor: "rgba(212,175,55,0.16)", timeVisible: true, secondsVisible: false },
+        timeScale: { borderColor: "rgba(212,175,55,0.16)", timeVisible: true, secondsVisible: false,
+          tickMarkFormatter: (t) => new Intl.DateTimeFormat("es-DO", { timeZone: "America/Santo_Domingo", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(t * 1000)) },
         localization: { timeFormatter: (t) => I.fmtDateTimeAST.format(new Date(t * 1000)) },
         handleScroll: false, handleScale: false
       });

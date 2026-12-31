@@ -303,7 +303,8 @@
         background: { type: "solid", color: "#0A0C12" },
         textColor: "#8E96AC",
         fontFamily: "'JetBrains Mono', monospace",
-        fontSize: 11
+        fontSize: 11,
+        attributionLogo: false
       },
       grid: {
         vertLines: { color: "rgba(255, 255, 255, 0.035)" },
