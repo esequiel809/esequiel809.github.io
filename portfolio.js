@@ -1,16 +1,16 @@
-// Portafolio: 12 criptos, cada una con su propia cuenta de papel de $100 por temporalidad y cuenta.
+// Portafolio: 12 criptos con UNA cuenta de papel compartida de $100 por temporalidad y cuenta.
+// La simulación compartida vive en shared.js (RPShared.simulateShared).
 (function () {
   "use strict";
   const I = window.__RP_INTERNALS__;
   const state = window.__RP_STATE__;
-  const ENGINE = window.RPEngine;
   const COINS = I.COINS;
   const COIN_NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", BNB: "BNB", XRP: "XRP", DOGE: "Dogecoin",
     ADA: "Cardano", AVAX: "Avalanche", LINK: "Chainlink", DOT: "Polkadot", LTC: "Litecoin", TRX: "TRON" };
   const COIN_COLORS = { BTC: "#F7931A", ETH: "#8C9EFF", SOL: "#14F195", BNB: "#F3BA2F", XRP: "#9AA5B1", DOGE: "#C2A633",
     ADA: "#3CC8C8", AVAX: "#E84142", LINK: "#2A5ADA", DOT: "#E6007A", LTC: "#BFBBBB", TRX: "#FF060A" };
 
-  const pf = { results: {}, loading: false, loadedKey: null, errors: {}, eqChart: null, eqSeries: null, runId: 0 };
+  const pf = { data: {}, shared: {}, loading: false, loadedKey: null, errors: {}, eqChart: null, eqSeries: null, runId: 0, inflight: {} };
 
   function el(id) { return document.getElementById(id); }
   function priceDecimals(v) {
@@ -28,30 +28,6 @@
     return '<span class="coin-logo" style="--coin:' + COIN_COLORS[sym] + '">' + sym.slice(0, sym.length > 3 ? 4 : 3) + "</span>";
   }
 
-  // Compute one coin's live paper account for tf/acc
-  function computeCoin(sym, data, tf, acc) {
-    const vm = I.computeViewModels(data, tf, acc);
-    const { strat, liveRes, liveStats, liveStart } = vm;
-    const n = data.closedBars.length;
-    const tk = state.tickers ? state.tickers[sym] : null;
-    const pxNow = tk ? tk.price : (data.formingBar ? data.formingBar.close : (n ? data.ind.c[n - 1] : null));
-    let equity = liveRes.balance, unreal = 0;
-    const pos = liveRes.position;
-    if (pos && pxNow !== null) {
-      unreal = pos.units * (pxNow - pos.entry) * pos.dir - pos.units * pxNow * strat.fee_per_side;
-      equity = liveRes.balance + unreal;
-    }
-    // last signal of the strategy's timing
-    const sig = data.ind.signals[strat.entry_timing];
-    let lastSig = null;
-    for (let i = n - 1; i >= Math.max(0, liveStart - 400); i--) {
-      if (sig[i] !== 0) { lastSig = { dir: sig[i], time: data.ind.t[i] }; break; }
-    }
-    return { sym, data, vm, strat, equity, unreal, pos, pxNow, changePct: tk ? tk.changePct : null,
-      trades: liveStats.trades, wins: liveStats.wins, winPct: liveStats.winPct, lastSig,
-      pnl: equity - 100, pnlPct: equity - 100 };
-  }
-
   async function runPool(items, limit, fn) {
     let idx = 0;
     const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -63,6 +39,176 @@
     await Promise.all(workers);
   }
 
+  // Load all 12 coins for tf and run the shared-account simulation for tf x acc.
+  // ---- Manual closes (saved on this device) ----
+  const MANUAL_KEY = "rp_manual_closes_v1";
+  function loadManual() {
+    try { const a = JSON.parse(localStorage.getItem(MANUAL_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function saveManual(list) {
+    try { localStorage.setItem(MANUAL_KEY, JSON.stringify(list)); } catch (e) { console.error(e); }
+  }
+  function manualFor(tf, acc) { return loadManual().filter(m => m.tf === tf && m.acc === acc); }
+  function manualSig(tf, acc) { return manualFor(tf, acc).map(m => m.sym + ":" + m.entry_t + ":" + m.close_t + ":" + m.price).join(";"); }
+
+  function simulateInto(tf, acc) {
+    const coins = COINS.filter(s => pf.data[s + "|" + tf]).map(s => ({ sym: s, ind: pf.data[s + "|" + tf].ind }));
+    if (!coins.length) throw new Error("No se pudo cargar ninguna moneda");
+    const res = window.RPShared.simulateShared(coins, window.RP_STRATEGIES[tf][acc], I.BOT_START_MS, manualFor(tf, acc), I.TF_CFG[tf].ms);
+    res.tf = tf; res.acc = acc; res.loaded = coins.map(c => c.sym);
+    res.msig = manualSig(tf, acc);
+    res.stamp = coins.map(c => { const d = pf.data[c.sym + "|" + tf]; return c.sym + ":" + d.closedBars.length + ":" + (d.closedBars.length ? d.closedBars[d.closedBars.length - 1].time : 0); }).join(",");
+    pf.shared[tf + "|" + acc] = res;
+    return res;
+  }
+
+  async function ensureShared(tf, acc, force) {
+    const key = tf + "|" + acc;
+    if (pf.inflight[key] && !force) return pf.inflight[key];
+    const p = (async () => {
+      const order = ["BTC"].concat(COINS.filter(c => c !== "BTC"));
+      let done = 0;
+      await runPool(order, 4, async (sym) => {
+        try {
+          const data = await I.loadTimeframeData(tf, !!force, sym);
+          pf.data[sym + "|" + tf] = data;
+          delete pf.errors[sym + "|" + tf];
+        } catch (err) {
+          pf.errors[sym + "|" + tf] = err && err.message ? err.message : String(err);
+        }
+        done++;
+        if (state.view === "portfolio" && state.tf === tf) {
+          const lt = el("pf-loading-text");
+          if (lt) lt.textContent = "Cargando " + done + "/12 monedas…";
+        }
+      });
+      return simulateInto(tf, acc);
+    })().finally(() => { delete pf.inflight[key]; });
+    pf.inflight[key] = p;
+    return p;
+  }
+
+  function getShared(tf, acc) {
+    const r = pf.shared[tf + "|" + acc] || null;
+    // manual closes changed since this simulation: replay with the saved closes
+    if (r && r.msig !== manualSig(tf, acc)) { try { return simulateInto(tf, acc); } catch (e) { return r; } }
+    return r;
+  }
+
+  function priceOf(sym, fallback) {
+    const tk = state.tickers ? state.tickers[sym] : null;
+    if (tk && tk.price > 0) return tk.price;
+    if (state.symbol === sym && state.livePrice > 0) return state.livePrice;
+    return fallback;
+  }
+
+  function confirmDialog(title, text, okLabel) {
+    return new Promise(resolve => {
+      const m = el("rp-confirm");
+      el("rp-confirm-title").textContent = title;
+      el("rp-confirm-text").textContent = text;
+      el("rp-confirm-ok").textContent = okLabel || "Confirmar";
+      m.classList.remove("hidden");
+      const done = (v) => { m.classList.add("hidden"); ok.onclick = null; cancel.onclick = null; resolve(v); };
+      const ok = el("rp-confirm-ok"), cancel = el("rp-confirm-cancel");
+      ok.onclick = () => done(true);
+      cancel.onclick = () => done(false);
+    });
+  }
+
+  function fmtDur(ms) {
+    const mins = Math.max(0, Math.floor(ms / 60000));
+    const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
+    if (d > 0) return d + "d " + h + "h";
+    if (h > 0) return h + "h " + m + "m";
+    return m + "m";
+  }
+
+  async function manualClose(sym) {
+    const tf = state.tf, acc = state.acc;
+    const v = view(tf, acc);
+    const c = v && v.coins[sym];
+    if (!c || !c.pos) return;
+    const px = priceOf(sym, c.pos ? c.pc.lastClose : null);
+    if (!(px > 0)) return;
+    const side = c.pos.dir === 1 ? "LONG" : "SHORT";
+    const size = c.pos.notional * (c.pos.units / c.pos.units0);
+    const upnl = c.unreal + c.openPartial;
+    const ok = await confirmDialog("Cerrar operación",
+      "¿Cerrar la posición " + side + " de " + sym + " (" + I.formatUSD(size) + ") al precio actual " + fmtPrice(px) +
+      "? P&L aproximado: " + I.formatSignedUSD(upnl) + ". Es una operación de papel. El bot esperará la próxima señal de " + sym + ".",
+      "Cerrar operación");
+    if (!ok) return;
+    // re-check: still open after the dialog
+    const v2 = view(tf, acc);
+    const c2 = v2 && v2.coins[sym];
+    if (!c2 || !c2.pos || c2.pos.t !== c.pos.t) { rerenderEverywhere(); return; }
+    const px2 = priceOf(sym, c2.pc.lastClose);
+    const list = loadManual();
+    list.push({ sym, tf, acc, entry_t: c2.pos.t, close_t: Date.now(), price: px2 });
+    saveManual(list);
+    rerenderEverywhere();
+  }
+
+  function rerenderEverywhere() {
+    if (state.view === "portfolio") renderAll();
+    else if (window.__RP_REFRESH__) window.__RP_REFRESH__(false);
+  }
+
+  async function undoManual(index) {
+    const list = loadManual();
+    if (!list.length) return;
+    const ok = await confirmDialog("Deshacer cierre manual", "¿Deshacer este cierre manual? La operación volverá a seguir las reglas del bot.", "Deshacer");
+    if (!ok) return;
+    if (index === undefined) list.pop(); else list.splice(index, 1);
+    saveManual(list);
+    rerenderEverywhere();
+  }
+  async function clearManual() {
+    const list = loadManual();
+    if (!list.length) return;
+    const ok = await confirmDialog("Borrar cierres manuales", "¿Borrar los " + list.length + " cierres manuales guardados en este dispositivo? Todas las operaciones volverán a seguir las reglas del bot.", "Borrar todo");
+    if (!ok) return;
+    saveManual([]);
+    rerenderEverywhere();
+  }
+
+  // Display view of the shared account. Open positions are marked at the latest ticker price when available,
+  // otherwise at the last closed bar close. Account and coin figures always use the same marks.
+  function view(tf, acc) {
+    const r = getShared(tf, acc);
+    if (!r) return null;
+    const strat = I.computeViewModels(pf.data[r.loaded[0] + "|" + tf], tf, acc).strat;
+    const fee = strat.fee_per_side;
+    const coins = {};
+    let equity = r.balance;
+    for (const sym of COINS) {
+      const pc = r.perCoin[sym];
+      if (!pc) { coins[sym] = null; continue; }
+      const d = pf.data[sym + "|" + tf];
+      const tk = state.tickers ? state.tickers[sym] : null;
+      const px = tk ? tk.price : pc.lastClose;
+      let unreal = 0, openPartial = 0;
+      const pos = pc.position;
+      if (pos) {
+        unreal = pos.units * (px - pos.entry) * pos.dir - pos.units * px * fee;
+        openPartial = pos.realized;
+      }
+      const pnl = pc.realized + openPartial + unreal;
+      equity += openPartial + unreal;
+      // last signal of the strategy's timing
+      const sig = d.ind.signals[strat.entry_timing];
+      const n = d.closedBars.length;
+      let lastSig = null;
+      for (let i = n - 1; i >= Math.max(0, n - 400); i--) {
+        if (sig[i] !== 0) { lastSig = { dir: sig[i], time: d.ind.t[i] }; break; }
+      }
+      coins[sym] = { sym, pc, data: d, strat, pos, px, unreal, openPartial, pnl, trades: pc.n, wins: pc.wins,
+        winPct: pc.winPct, pending: pc.pending, lastSig, changePct: tk ? tk.changePct : null };
+    }
+    return { r, strat, equity, pnl: equity - 100, coins };
+  }
+
   async function refreshPortfolio(force = false) {
     const tf = state.tf, acc = state.acc;
     const key = tf + "|" + acc;
@@ -70,105 +216,86 @@
     pf.loading = true;
     el("pf-loading").classList.remove("hidden");
     renderGrid();
-    const order = ["BTC"].concat(COINS.filter(c => c !== "BTC"));
-    let done = 0;
-    await runPool(order, 4, async (sym) => {
-      try {
-        const data = await I.loadTimeframeData(tf, force, sym);
-        if (run !== pf.runId) return;
-        pf.results[sym + "|" + key] = computeCoin(sym, data, tf, acc);
-        delete pf.errors[sym];
-      } catch (err) {
-        pf.errors[sym] = err && err.message ? err.message : String(err);
-      }
-      done++;
-      if (run !== pf.runId) return;
-      el("pf-loading-text").textContent = "Cargando " + done + "/12 monedas…";
-      renderGrid();
-    });
+    try {
+      await ensureShared(tf, acc, force);
+    } catch (err) {
+      console.error(err);
+    }
     if (run !== pf.runId) return;
     pf.loading = false;
     pf.loadedKey = key;
     el("pf-loading").classList.add("hidden");
-    const failed = COINS.filter(s => pf.errors[s]);
+    const failed = COINS.filter(s => pf.errors[s + "|" + tf]);
     el("pf-error").classList.toggle("hidden", failed.length === 0);
     el("pf-error").textContent = failed.length ? "No se pudieron cargar: " + failed.join(", ") : "";
     renderAll();
   }
 
-  function currentResults() {
-    const key = state.tf + "|" + state.acc;
-    return COINS.map(sym => {
-      const r = pf.results[sym + "|" + key];
-      if (!r) return null;
-      // recompute with latest ticker price
-      return computeCoin(sym, r.data, state.tf, state.acc);
-    });
-  }
-
-  function posHtml(r) {
-    if (!r.pos) {
+  function posHtml(c) {
+    if (!c.pos) {
       let s = '<span class="pf-flat">Sin posición</span>';
-      if (r.vm.liveRes.pending !== 0) s += ' <span class="pf-pending">· señal pendiente</span>';
+      if (c.pending !== 0) s += ' <span class="pf-pending">· señal pendiente</span>';
       return s;
     }
-    const p = r.pos;
+    const p = c.pos;
     const side = p.dir === 1 ? "LONG" : "SHORT";
+    const size = p.notional * (p.units / p.units0);
     return '<span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + side + "</span>" +
-      '<span class="mono"> @ ' + fmtPrice(p.entry) + "</span>" +
+      '<span class="mono"> ' + I.formatUSD(size) + " @ " + fmtPrice(p.entry) + "</span>" +
       '<span class="pf-stop mono">Stop ' + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</span>" +
-      '<span class="mono ' + I.pnlClass(r.unreal) + '">' + I.formatSignedUSD(r.unreal) + "</span>";
+      '<span class="mono ' + I.pnlClass(c.unreal + c.openPartial) + '">' + I.formatSignedUSD(c.unreal + c.openPartial) + "</span>";
   }
 
   function renderGrid() {
-    const res = currentResults();
-    const html = COINS.map((sym, i) => {
-      const r = res[i];
+    const v = view(state.tf, state.acc);
+    const html = COINS.map((sym) => {
+      const c = v ? v.coins[sym] : null;
       const tk = state.tickers ? state.tickers[sym] : null;
-      const price = r ? r.pxNow : (tk ? tk.price : null);
+      const price = c ? c.px : (tk ? tk.price : null);
       const chg = tk ? tk.changePct : null;
-      if (!r) {
+      if (!c) {
+        const err = pf.errors[sym + "|" + state.tf];
         return '<button class="coin-card loading" data-coin="' + sym + '" type="button">' +
           '<div class="coin-head">' + logo(sym) + '<div class="coin-id"><strong>' + sym + '</strong><small>' + COIN_NAMES[sym] + "</small></div>" +
           '<div class="coin-price mono">' + fmtPrice(price) + "</div></div>" +
-          '<div class="coin-skel">' + (pf.errors[sym] ? "Error: " + pf.errors[sym] : "Cargando…") + "</div></button>";
+          '<div class="coin-skel">' + (err ? "Error: " + err : "Cargando…") + "</div></button>";
       }
-      const cls = r.pnl > 1e-9 ? "pos" : (r.pnl < -1e-9 ? "neg" : "flat");
-      const sig = r.lastSig ? '<span class="' + (r.lastSig.dir === 1 ? "pos-text" : "neg-text") + '">' + (r.lastSig.dir === 1 ? "B alcista" : "B bajista") +
-        '</span> <small class="mono">' + I.fmtDateTimeAST.format(new Date(r.lastSig.time)) + "</small>" : "--";
+      const cls = c.pnl > 1e-9 ? "pos" : (c.pnl < -1e-9 ? "neg" : "flat");
+      const sig = c.lastSig ? '<span class="' + (c.lastSig.dir === 1 ? "pos-text" : "neg-text") + '">' + (c.lastSig.dir === 1 ? "B alcista" : "B bajista") +
+        '</span> <small class="mono">' + I.fmtDateTimeAST.format(new Date(c.lastSig.time)) + "</small>" : "--";
       return '<button class="coin-card ' + cls + '" data-coin="' + sym + '" type="button">' +
         '<div class="coin-head">' + logo(sym) +
           '<div class="coin-id"><strong>' + sym + '</strong><small>' + COIN_NAMES[sym] + "</small></div>" +
           '<div class="coin-price-block"><div class="coin-price mono">' + fmtPrice(price) + "</div>" +
           '<div class="coin-chg mono ' + (chg === null ? "" : (chg >= 0 ? "pos-text" : "neg-text")) + '">' + (chg === null ? "" : I.formatSignedPct(chg)) + "</div></div>" +
         "</div>" +
-        '<div class="coin-balance-row"><div><span class="coin-k">Balance</span><div class="coin-balance mono">' + I.formatUSD(r.equity) + "</div></div>" +
-          '<div class="coin-pnl ' + cls + '"><div class="mono">' + I.formatSignedUSD(r.pnl) + '</div><div class="mono coin-pnl-pct">' + I.formatSignedPct(r.pnlPct) + "</div></div></div>" +
-        '<div class="coin-pos">' + posHtml(r) + "</div>" +
-        '<div class="coin-stats"><span><small>Trades</small><b class="mono">' + r.trades + '</b></span>' +
-          '<span><small>Win rate</small><b class="mono">' + (r.trades ? r.winPct.toFixed(1) + "%" : "--") + "</b></span>" +
+        '<div class="coin-balance-row"><div><span class="coin-k">Aporte a la cuenta</span><div class="coin-balance mono ' + I.pnlClass(c.pnl) + '">' + I.formatSignedUSD(c.pnl) + "</div></div>" +
+          '<div class="coin-pnl ' + cls + '"><div class="mono">' + (c.pos ? "En trade" : "Sin trade") + '</div><div class="mono coin-pnl-pct">' + (c.pos ? I.formatUSD(c.pos.notional * (c.pos.units / c.pos.units0)) : "") + "</div></div></div>" +
+        '<div class="coin-pos">' + posHtml(c) + "</div>" +
+        '<div class="coin-stats"><span><small>Trades</small><b class="mono">' + c.trades + '</b></span>' +
+          '<span><small>Win rate</small><b class="mono">' + (c.trades ? c.winPct.toFixed(1) + "%" : "--") + "</b></span>" +
           '<span class="coin-lastsig"><small>Última señal</small><b>' + sig + "</b></span></div>" +
       "</button>";
     }).join("");
     el("pf-grid").innerHTML = html;
   }
 
-  function renderHeader(res) {
-    const ok = res.filter(Boolean);
-    const total = ok.reduce((a, r) => a + r.equity, 0) + (COINS.length - ok.length) * 100;
-    const start = COINS.length * 100;
+  function renderHeader(v) {
+    const start = 100;
+    const total = v ? v.equity : start;
     const pnl = total - start;
-    const trades = ok.reduce((a, r) => a + r.trades, 0);
-    const wins = ok.reduce((a, r) => a + r.wins, 0);
+    const ok = v ? COINS.map(s => v.coins[s]).filter(Boolean) : [];
+    const trades = v ? v.r.trades : 0;
+    const wins = v ? v.r.wins : 0;
     el("pf-total-balance").textContent = I.formatUSD(total);
     const pe = el("pf-total-pnl");
     pe.textContent = I.formatSignedUSD(pnl) + " (" + I.formatSignedPct(pnl / start * 100) + ")";
     pe.className = "pf-total-pnl mono " + I.pnlClass(pnl);
     el("pf-total-trades").textContent = String(trades);
     el("pf-total-win").textContent = trades ? (wins / trades * 100).toFixed(1) + "%" : "--%";
-    el("pf-open-count").textContent = String(ok.filter(r => r.pos).length);
+    el("pf-open-count").textContent = String(v ? v.r.open : 0);
     if (ok.length) {
-      const sorted = ok.slice().sort((a, b) => b.pnl - a.pnl);
+      const sorted = ok.slice().sort((a, b) => b.pnl - a.pnl || COINS.indexOf(a.sym) - COINS.indexOf(b.sym));
       const best = sorted[0], worst = sorted[sorted.length - 1];
       el("pf-best").innerHTML = best.sym + ' <span class="mono ' + I.pnlClass(best.pnl) + '">' + I.formatSignedUSD(best.pnl) + "</span>";
       el("pf-worst").innerHTML = worst.sym + ' <span class="mono ' + I.pnlClass(worst.pnl) + '">' + I.formatSignedUSD(worst.pnl) + "</span>";
@@ -178,10 +305,9 @@
     el("pf-scope").textContent = state.tf + " · " + ({ "MEXC_0": "MEXC 0%", "Binance_0.1": "Binance 0.1%", "Futures_0.05": "Futuros 0.05%" })[state.acc];
   }
 
-  function renderEquity(res) {
-    const ok = res.filter(Boolean);
+  function renderEquity(v) {
     const box = el("pf-equity-chart");
-    if (!ok.length || typeof LightweightCharts === "undefined") return;
+    if (!v || typeof LightweightCharts === "undefined") return;
     if (!pf.eqChart) {
       pf.eqChart = LightweightCharts.createChart(box, {
         width: box.clientWidth, height: 180,
@@ -195,22 +321,9 @@
       pf.eqSeries = pf.eqChart.addAreaSeries({ lineColor: "#D4AF37", topColor: "rgba(212,175,55,0.35)", bottomColor: "rgba(212,175,55,0.02)", lineWidth: 2 });
       new ResizeObserver(() => { if (box.clientWidth > 0) pf.eqChart.applyOptions({ width: box.clientWidth }); }).observe(box);
     }
-    // sum of per-coin equity curves on the union of bar times (step-forward fill)
-    const maps = ok.map(r => {
-      const m = new Map();
-      const ls = r.vm.liveStart;
-      for (let k = 0; k < r.vm.liveRes.eq.length; k++) m.set(r.data.ind.t[ls + k], r.vm.liveRes.eq[k]);
-      return m;
-    });
-    const times = Array.from(new Set([].concat(...maps.map(m => Array.from(m.keys()))))).sort((a, b) => a - b);
-    const last = ok.map(() => 100);
-    const pts = [{ time: Math.floor(I.BOT_START_MS / 1000) - 1, value: 100 * COINS.length }];
-    for (const t of times) {
-      let sum = (COINS.length - ok.length) * 100;
-      maps.forEach((m, j) => { if (m.has(t)) last[j] = m.get(t); sum += last[j]; });
-      pts.push({ time: Math.floor(t / 1000), value: sum });
-    }
-    // dedupe identical seconds
+    const pts = [{ time: Math.floor(I.BOT_START_MS / 1000) - 1, value: 100 }];
+    for (const p of v.r.curve) pts.push({ time: Math.floor(p.time / 1000), value: Number(p.equity.toFixed(4)) });
+    if (pts.length === 1) pts.push({ time: Math.floor(Date.now() / 1000), value: 100 });
     const dedup = [];
     for (const p of pts) { if (dedup.length && dedup[dedup.length - 1].time === p.time) dedup[dedup.length - 1] = p; else dedup.push(p); }
     pf.eqSeries.setData(dedup);
@@ -218,36 +331,127 @@
     pf.eqChart.timeScale().fitContent();
   }
 
-  function renderFeed(res) {
-    const ok = res.filter(Boolean);
-    const rows = [];
-    for (const r of ok) {
-      const t = r.data.ind.t;
-      for (const tr of r.vm.liveRes.trades) {
-        rows.push({ sym: r.sym, tr, exitT: t[tr.exit_i], entryT: t[tr.entry_i] });
-      }
-    }
-    rows.sort((a, b) => b.exitT - a.exitT || b.entryT - a.entryT);
+  function renderFeed(v) {
+    const rows = v ? v.r.allTrades.slice() : [];
+    rows.sort((a, b) => b.exit_t - a.exit_t || b.entry_t - a.entry_t || COINS.indexOf(a.sym) - COINS.indexOf(b.sym));
     const top = rows.slice(0, 15);
     el("pf-feed-count").textContent = rows.length + " cierres";
     if (!top.length) {
       el("pf-feed").innerHTML = '<div class="pf-empty">Todavía no hay trades cerrados desde el inicio (2026-12-31 00:00 AST).</div>';
       return;
     }
-    el("pf-feed").innerHTML = top.map(({ sym, tr, exitT }) =>
-      '<div class="feed-row"><span class="feed-coin">' + logo(sym) + "<b>" + sym + "</b></span>" +
+    el("pf-feed").innerHTML = top.map((tr) =>
+      '<div class="feed-row"><span class="feed-coin">' + logo(tr.sym) + "<b>" + tr.sym + "</b></span>" +
       '<span class="feed-side ' + (tr.dir === 1 ? "long" : "short") + '">' + (tr.dir === 1 ? "LONG" : "SHORT") + "</span>" +
-      '<span class="feed-reason">' + (I.REASON_ES[tr.reason] || tr.reason) + "</span>" +
-      '<span class="feed-time mono">' + I.fmtDateTimeAST.format(new Date(exitT)) + "</span>" +
+      '<span class="feed-reason">' + (I.REASON_ES[tr.reason] || tr.reason) + ' · <span class="mono">' + I.formatUSD(tr.notional) + "</span></span>" +
+      '<span class="feed-time mono">' + I.fmtDateTimeAST.format(new Date(tr.exit_t)) + "</span>" +
       '<span class="feed-pnl mono ' + I.pnlClass(tr.pnl) + '">' + I.formatSignedUSD(tr.pnl) + "</span></div>").join("");
   }
 
+  const ACC_ES = { "MEXC_0": "MEXC 0%", "Binance_0.1": "Binance 0.1%", "Futures_0.05": "Futuros 0.05%" };
+  const TF_ES = { "15m": "15m", "1h": "1h", "1D": "1D" };
+
+  function renderOpen(v) {
+    const list = v ? COINS.map(s => v.coins[s]).filter(c => c && c.pos) : [];
+    el("pf-tab-open-count").textContent = String(list.length);
+    el("pf-open-total").textContent = list.length + (list.length === 1 ? " abierta" : " abiertas");
+    if (!v) { el("pf-open-list").innerHTML = '<div class="pf-empty">Cargando…</div>'; return; }
+    if (!list.length) {
+      el("pf-open-list").innerHTML = '<div class="pf-empty">No hay posiciones abiertas ahora en ' + state.tf + " · " + ACC_ES[state.acc] + ".</div>";
+      return;
+    }
+    const now = Date.now();
+    el("pf-open-list").innerHTML = list.map(c => {
+      const p = c.pos;
+      const size = p.notional * (p.units / p.units0);
+      const upnl = c.unreal + c.openPartial;
+      const pct = size > 0 ? upnl / size * 100 : 0;
+      const px = priceOf(c.sym, p ? c.pc.lastClose : null);
+      return '<article class="op-card ' + (p.dir === 1 ? "long" : "short") + '" data-coin="' + c.sym + '">' +
+        '<div class="op-top">' + logo(c.sym) + '<div class="op-name"><strong>' + c.sym + ' <span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + (p.dir === 1 ? "LONG" : "SHORT") + '</span></strong><small>' + COIN_NAMES[c.sym] + " · abierta " + I.fmtDateTimeAST.format(new Date(p.t)) + "</small></div>" +
+        '<div class="op-pnl mono ' + I.pnlClass(upnl) + '">' + I.formatSignedUSD(upnl) + "<small>" + I.formatSignedPct(pct) + "</small></div></div>" +
+        '<div class="op-grid">' +
+          '<div><small>Tamaño</small><b class="mono">' + I.formatUSD(size) + "</b></div>" +
+          '<div><small>Entrada</small><b class="mono">' + fmtPrice(p.entry) + "</b></div>" +
+          '<div><small>Precio actual</small><b class="mono">' + fmtPrice(px) + "</b></div>" +
+          '<div><small>Stop</small><b class="mono">' + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</b></div>" +
+          '<div><small>Tiempo abierta</small><b class="mono">' + fmtDur(now - p.t) + "</b></div>" +
+          '<div><small>P&amp;L no realizado</small><b class="mono ' + I.pnlClass(upnl) + '">' + I.formatSignedUSD(upnl) + "</b></div>" +
+        "</div>" +
+        '<div class="op-actions"><button class="pf-btn pf-btn-danger close-op-btn" data-coin="' + c.sym + '" type="button">Cerrar operación</button></div>' +
+      "</article>";
+    }).join("");
+  }
+
+  const hist = { coin: "ALL", wl: "all" };
+  function renderHistory(v) {
+    const sel = el("pf-hist-coin");
+    if (sel.options.length <= 1) sel.innerHTML = '<option value="ALL">Todas</option>' + COINS.map(s => '<option value="' + s + '">' + s + "</option>").join("");
+    sel.value = hist.coin;
+    const all = v ? v.r.allTrades.slice() : [];
+    let rows = all.filter(t => hist.coin === "ALL" || t.sym === hist.coin)
+      .filter(t => hist.wl === "all" || (hist.wl === "win" ? t.pnl > 0 : t.pnl <= 0));
+    rows.sort((a, b) => b.exit_t - a.exit_t || b.entry_t - a.entry_t || COINS.indexOf(a.sym) - COINS.indexOf(b.sym));
+    el("pf-hist-count").textContent = rows.length + (rows.length === 1 ? " trade" : " trades");
+    const sum = rows.reduce((a, t) => a + t.pnl, 0);
+    const wins = rows.filter(t => t.pnl > 0).length;
+    el("pf-hist-summary").innerHTML = rows.length ? rows.length + " trades · " + wins + ' ganadas · P&L <span class="' + I.pnlClass(sum) + '">' + I.formatSignedUSD(sum) + "</span>" : "";
+    if (!rows.length) {
+      el("pf-hist-list").innerHTML = '<div class="pf-empty">' + (all.length ? "No hay trades con este filtro." : "Todavía no hay trades cerrados desde el inicio (2026-12-31 00:00 AST).") + "</div>";
+      return;
+    }
+    el("pf-hist-list").innerHTML = rows.map(t => {
+      const pct = t.notional > 0 ? t.pnl / t.notional * 100 : 0;
+      return '<article class="hist-card ' + (t.pnl > 0 ? "win" : "loss") + '">' +
+        '<div class="hist-top">' + logo(t.sym) + "<b>" + t.sym + ' <span class="pf-side ' + (t.dir === 1 ? "long" : "short") + '">' + (t.dir === 1 ? "LONG" : "SHORT") + "</span></b>" +
+        '<span class="mono ' + I.pnlClass(t.pnl) + '">' + I.formatSignedUSD(t.pnl) + " (" + I.formatSignedPct(pct) + ")</span></div>" +
+        '<div class="hist-grid">' +
+          '<span><small>Abierto</small> <span class="mono">' + I.fmtDateTimeAST.format(new Date(t.entry_t)) + '</span></span>' +
+          '<span><small>Cerrado</small> <span class="mono">' + I.fmtDateTimeAST.format(new Date(t.exit_t)) + '</span></span>' +
+          '<span><small>Tamaño</small> <span class="mono">' + I.formatUSD(t.notional) + '</span></span>' +
+          "<span><small>Motivo</small> " + (I.REASON_ES[t.reason] || t.reason) + "</span>" +
+          '<span><small>Entrada</small> <span class="mono">' + fmtPrice(t.entry) + '</span></span>' +
+          '<span><small>Salida</small> <span class="mono">' + fmtPrice(t.exit) + '</span></span>' +
+        "</div></article>";
+    }).join("");
+  }
+
+  function renderSettings() {
+    const list = loadManual();
+    el("pf-manual-count").textContent = String(list.length);
+    el("pf-undo-manual").disabled = !list.length;
+    el("pf-clear-manual").disabled = !list.length;
+    if (!list.length) { el("pf-manual-list").innerHTML = '<div class="pf-empty">No hay cierres manuales guardados.</div>'; return; }
+    el("pf-manual-list").innerHTML = list.map((m, i) => ({ m, i })).reverse().map(({ m, i }) =>
+      '<div class="manual-row"><span class="manual-info"><b>' + m.sym + " · " + TF_ES[m.tf] + " · " + (ACC_ES[m.acc] || m.acc) + '</b><small>Cerrada ' +
+      I.fmtDateTimeAST.format(new Date(m.close_t)) + ' AST a <span class="mono">' + fmtPrice(m.price) + "</span></small></span>" +
+      '<button class="pf-btn undo-one-btn" data-idx="' + i + '" type="button">Deshacer</button></div>').join("");
+  }
+
+  function setPfTab(tab) {
+    pf.tab = tab;
+    document.querySelectorAll(".pf-tab").forEach(b => {
+      const on = b.dataset.pfTab === tab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    el("pf-grid").classList.toggle("hidden", tab !== "coins");
+    document.querySelector(".pf-feed-card").classList.toggle("hidden", tab !== "coins");
+    el("pf-panel-open").classList.toggle("hidden", tab !== "open");
+    el("pf-panel-history").classList.toggle("hidden", tab !== "history");
+    el("pf-panel-settings").classList.toggle("hidden", tab !== "settings");
+    renderAll();
+  }
+
   function renderAll() {
-    const res = currentResults();
+    const v = view(state.tf, state.acc);
     renderGrid();
-    renderHeader(res);
-    renderEquity(res);
-    renderFeed(res);
+    renderHeader(v);
+    renderEquity(v);
+    renderFeed(v);
+    renderOpen(v);
+    renderHistory(v);
+    renderSettings();
   }
 
   function showPortfolio() {
@@ -267,10 +471,6 @@
     el("detail-coin-name").textContent = sym + " / USDT";
     window.scrollTo(0, 0);
     window.__RP_REFRESH__(false);
-    refreshTickerForDetail();
-  }
-  function refreshTickerForDetail() {
-    // trigger ticker refresh by reusing the periodic one; labels updated by refreshCurrentView
   }
 
   function bind() {
@@ -279,16 +479,42 @@
       if (card) openCoin(card.dataset.coin);
     });
     el("back-to-portfolio").addEventListener("click", showPortfolio);
+    document.querySelector(".pf-tabs").addEventListener("click", (e) => {
+      const b = e.target.closest(".pf-tab");
+      if (b) setPfTab(b.dataset.pfTab);
+    });
+    el("pf-panel-open").addEventListener("click", (e) => {
+      const b = e.target.closest(".close-op-btn");
+      if (b) manualClose(b.dataset.coin);
+    });
+    el("pf-hist-coin").addEventListener("change", (e) => { hist.coin = e.target.value; renderHistory(view(state.tf, state.acc)); });
+    document.querySelector(".pf-wl").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-wl]");
+      if (!b) return;
+      hist.wl = b.dataset.wl;
+      document.querySelectorAll(".pf-wl [data-wl]").forEach(x => x.classList.toggle("active", x === b));
+      renderHistory(view(state.tf, state.acc));
+    });
+    el("pf-undo-manual").addEventListener("click", () => undoManual());
+    el("pf-clear-manual").addEventListener("click", clearManual);
+    el("pf-manual-list").addEventListener("click", (e) => {
+      const b = e.target.closest(".undo-one-btn");
+      if (b) undoManual(Number(b.dataset.idx));
+    });
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest(".detail-close-btn");
+      if (b) manualClose(b.dataset.coin);
+    });
   }
 
   window.__RP_PORTFOLIO_REFRESH__ = refreshPortfolio;
   window.__RP_PORTFOLIO_TICK__ = () => { if (state.view === "portfolio" && !pf.loading) renderAll(); };
-  window.__RP_PORTFOLIO__ = { pf, showPortfolio, openCoin, currentResults };
+  window.__RP_PORTFOLIO__ = { pf, showPortfolio, openCoin, view };
+  window.__RP_SHARED_API__ = { ensureShared, getShared, view, manualClose };
 
   document.addEventListener("DOMContentLoaded", () => {
     bind();
     showPortfolio();
-    // refresh portfolio periodically (incremental fetch keeps it light)
     setInterval(() => { if (state.view === "portfolio") refreshPortfolio(true); }, 60000);
   });
 })();

@@ -100,8 +100,8 @@
           <span class="pf-start-pill mono">Inicio 31 dic 00:00 AST</span>
         </div>
         <div class="pf-total-block">
-          <span class="pf-k">Balance total <small>(inicio $1,200)</small></span>
-          <div id="pf-total-balance" class="pf-total mono">$1,200.00</div>
+          <span class="pf-k">Balance cuenta compartida <small>(inicio $100)</small></span>
+          <div id="pf-total-balance" class="pf-total mono">$100.00</div>
           <div id="pf-total-pnl" class="pf-total-pnl mono">+$0.00 (0.00%)</div>
         </div>
         <div class="pf-kpis">
@@ -112,15 +112,71 @@
           <div class="pf-kpi"><span class="pf-k">Peor</span><b id="pf-worst">--</b></div>
         </div>
         <div class="pf-eq-wrap">
-          <div class="pf-eq-label">Curva de equity combinada</div>
+          <div class="pf-eq-label">Curva de la cuenta compartida (inicio $100)</div>
           <div id="pf-equity-chart" class="pf-equity-chart"></div>
         </div>
       </section>
+
+      <nav class="pf-tabs" role="tablist" aria-label="Secciones del portafolio">
+        <button class="pf-tab active" data-pf-tab="coins" role="tab" aria-selected="true" type="button">Monedas</button>
+        <button class="pf-tab" data-pf-tab="open" role="tab" aria-selected="false" type="button">Posiciones abiertas <span id="pf-tab-open-count" class="pf-tab-count mono">0</span></button>
+        <button class="pf-tab" data-pf-tab="history" role="tab" aria-selected="false" type="button">Histórico</button>
+        <button class="pf-tab pf-tab-settings" data-pf-tab="settings" role="tab" aria-selected="false" type="button">Ajustes</button>
+      </nav>
 
       <div id="pf-loading" class="pf-loading"><div class="spinner"></div><span id="pf-loading-text">Cargando 12 monedas…</span></div>
       <div id="pf-error" class="status-banner hidden"></div>
 
       <section class="pf-grid" id="pf-grid" aria-label="Monedas"></section>
+
+      <section id="pf-panel-open" class="pf-panel hidden">
+        <div class="card-header pf-panel-head">
+          <div>
+            <h3 class="card-title">Posiciones abiertas · todas las monedas</h3>
+            <p class="card-sub">Cuenta compartida de $100 · precio actual en vivo</p>
+          </div>
+          <span id="pf-open-total" class="muted-pill mono">0</span>
+        </div>
+        <div id="pf-open-list" class="pf-open-list"></div>
+        <p class="pf-note">Los cierres manuales se guardan en este dispositivo (solo en este navegador). Puedes deshacerlos en Ajustes.</p>
+      </section>
+
+      <section id="pf-panel-history" class="pf-panel hidden">
+        <div class="card-header pf-panel-head">
+          <div>
+            <h3 class="card-title">Histórico · todos los trades cerrados</h3>
+            <p class="card-sub">Más recientes primero · cuenta compartida de $100</p>
+          </div>
+          <span id="pf-hist-count" class="muted-pill mono">0</span>
+        </div>
+        <div class="pf-filters">
+          <label>Moneda <select id="pf-hist-coin" class="pf-select"><option value="ALL">Todas</option></select></label>
+          <div class="pf-wl" role="group" aria-label="Filtro ganadas o perdidas">
+            <button class="chip-toggle active" data-wl="all" type="button">Todas</button>
+            <button class="chip-toggle" data-wl="win" type="button">Ganadas</button>
+            <button class="chip-toggle" data-wl="loss" type="button">Perdidas</button>
+          </div>
+        </div>
+        <div id="pf-hist-summary" class="pf-hist-summary mono"></div>
+        <div id="pf-hist-list" class="pf-hist-list"></div>
+      </section>
+
+      <section id="pf-panel-settings" class="pf-panel hidden">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Ajustes · cierres manuales</h3>
+              <p class="card-sub">Los cierres manuales se guardan en este dispositivo</p>
+            </div>
+            <span id="pf-manual-count" class="muted-pill mono">0</span>
+          </div>
+          <div id="pf-manual-list" class="pf-manual-list"></div>
+          <div class="pf-settings-actions">
+            <button id="pf-undo-manual" class="pf-btn" type="button">Deshacer el último cierre manual</button>
+            <button id="pf-clear-manual" class="pf-btn pf-btn-danger" type="button">Borrar todos los cierres manuales</button>
+          </div>
+        </section>
+      </section>
 
       <section class="card pf-feed-card">
         <div class="card-header">
@@ -175,7 +231,7 @@
       <!-- KPI Grid -->
       <section class="kpi-grid">
         <article class="kpi-card kpi-highlight">
-          <span class="kpi-label">Balance Actual</span>
+          <span class="kpi-label">Aporte a la cuenta compartida</span>
           <div id="live-balance" class="kpi-value mono">$100.00</div>
           <div id="live-pnl" class="kpi-sub mono">+$0.00 (0.00%)</div>
         </article>
@@ -187,7 +243,7 @@
         <article class="kpi-card">
           <span class="kpi-label">Max Drawdown</span>
           <div id="live-dd" class="kpi-value mono">0.0%</div>
-          <div class="kpi-sub">Desde $100 iniciales</div>
+          <div class="kpi-sub">Caída máx. del aporte</div>
         </article>
         <article class="kpi-card">
           <span class="kpi-label">Velas Operadas</span>
@@ -214,10 +270,10 @@
       <section class="card">
         <div class="card-header">
           <div>
-            <h3 class="card-title">Curva de Capital (En Vivo)</h3>
+            <h3 class="card-title">Aporte de la moneda (En Vivo)</h3>
             <p class="card-sub">Repetición determinística desde 31 dic 2026 00:00 AST</p>
           </div>
-          <span class="gold-pill mono">$100 base</span>
+          <span class="gold-pill mono">cuenta $100</span>
         </div>
         <div id="live-equity-chart" class="equity-chart-box"></div>
       </section>
@@ -413,9 +469,21 @@
     </footer>
   </div>
 
+  <div id="rp-confirm" class="rp-modal hidden" role="dialog" aria-modal="true">
+    <div class="rp-modal-box">
+      <h3 id="rp-confirm-title" class="card-title">Confirmar</h3>
+      <p id="rp-confirm-text" class="rp-modal-text"></p>
+      <div class="rp-modal-actions">
+        <button id="rp-confirm-cancel" class="pf-btn" type="button">Cancelar</button>
+        <button id="rp-confirm-ok" class="pf-btn pf-btn-danger" type="button">Cerrar operación</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./strategies.js"></script>
   <script src="./engine.js"></script>
   <script src="./app.js"></script>
+  <script src="./shared.js"></script>
   <script src="./portfolio.js"></script>
 </body>
 </html>

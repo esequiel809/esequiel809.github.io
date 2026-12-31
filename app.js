@@ -30,7 +30,8 @@
     max_hold: "Máx. 6 horas",
     no_progress: "Sin avance",
     opposite_signal: "Señal opuesta",
-    end_of_test: "Cierre período"
+    end_of_test: "Cierre período",
+    manual: "Cerrada manualmente"
   };
 
   const COINS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX"];
@@ -562,6 +563,22 @@
     document.getElementById("chart-tf-label").textContent = state.tf;
   }
 
+  // Shared $100 account (all 12 coins) for the current tf x account, provided by portfolio.js.
+  function sharedFor(tf, acc, sym) {
+    const api = window.__RP_SHARED_API__;
+    if (!api) return null;
+    const v = api.view(tf, acc);
+    if (!v || !v.coins[sym]) return null;
+    return { v, c: v.coins[sym] };
+  }
+
+  // Replace the standalone live replay in vm with this coin's trades/position from the shared account (chart markers).
+  function applySharedToChart(vm) {
+    const sh = sharedFor(state.tf, state.acc, state.symbol);
+    if (!sh) return;
+    vm.liveRes = Object.assign({}, vm.liveRes, { trades: sh.c.pc.trades, position: sh.c.pos, pending: sh.c.pending });
+  }
+
   function renderLiveTab(data, vm) {
     const { ind, closedBars } = data;
     const { strat, liveStart, liveRes, liveStats } = vm;
@@ -578,22 +595,41 @@
       equity = liveRes.balance + unrealized;
     }
 
-    const totalPnl = equity - 100.0;
-    document.getElementById("live-balance").textContent = formatUSD(equity);
+    let totalPnl = equity - 100.0;
+    const sh = sharedFor(state.tf, state.acc, state.symbol);
+    if (sh) {
+      totalPnl = sh.c.pnl;
+      equity = totalPnl;
+    }
+    document.getElementById("live-balance").textContent = sh ? formatSignedUSD(totalPnl) : formatUSD(equity);
     const pnlEl = document.getElementById("live-pnl");
     pnlEl.textContent = `${formatSignedUSD(totalPnl)} (${formatSignedPct(totalPnl)})`;
     pnlEl.className = "kpi-sub mono " + pnlClass(totalPnl);
 
-    document.getElementById("live-winrate").textContent = liveStats.trades > 0 ? liveStats.winPct.toFixed(1) + "%" : "--%";
-    document.getElementById("live-trades-count").textContent = `${liveStats.trades} cerradas (${liveStats.wins} ganadas)`;
-    document.getElementById("live-dd").textContent = liveStats.maxDd.toFixed(1) + "%";
+    const coinTrades = sh ? sh.c.pc.trades : liveRes.trades;
+    const nTr = sh ? sh.c.trades : liveStats.trades;
+    const nWin = sh ? sh.c.wins : liveStats.wins;
+    document.getElementById("live-winrate").textContent = nTr > 0 ? (nWin / nTr * 100).toFixed(1) + "%" : "--%";
+    document.getElementById("live-trades-count").textContent = `${nTr} cerradas (${nWin} ganadas)`;
+    if (sh) {
+      // worst drop of this coin's contribution (in $ of the shared account)
+      const ci = sh.v.r.syms.indexOf(state.symbol);
+      let peak = 0, dd = 0;
+      for (const row of sh.v.r.contrib) { const x = row[ci]; if (x > peak) peak = x; if (peak - x > dd) dd = peak - x; }
+      if (sh.c.pnl < peak && peak - sh.c.pnl > dd) dd = peak - sh.c.pnl;
+      document.getElementById("live-dd").textContent = formatUSD(dd);
+    } else {
+      document.getElementById("live-dd").textContent = liveStats.maxDd.toFixed(1) + "%";
+    }
     document.getElementById("live-bars-count").textContent = String(closedCount);
     document.getElementById("live-strategy-tag").textContent = `${strat.name} · ${strat.label}`;
 
     // Open position card
     const pill = document.getElementById("pos-status-pill");
     const posBody = document.getElementById("open-position-body");
-    if (!liveRes.position) {
+    const livePos = sh ? sh.c.pos : liveRes.position;
+    const livePending = sh ? sh.c.pending : liveRes.pending;
+    if (!livePos) {
       pill.textContent = "EN ESPERA";
       pill.className = "status-pill pill-flat";
       const timingText = strat.entry_timing === "realtime" ? "señal en tiempo real" : "señal confirmada (B)";
@@ -602,14 +638,15 @@
           Sin posición abierta · esperando próxima ${timingText}
           <small>El bot evalúa cada vela cerrada de ${state.tf} y ejecuta automáticamente al siguiente open.</small>
         </div>`;
-      if (liveRes.pending !== 0) {
-        const dirTxt = liveRes.pending === 1 ? "COMPRA (LONG)" : (strat.allow_short ? "VENTA (SHORT)" : "SEÑAL BAJISTA (ignorada en spot)");
+      if (livePending !== 0) {
+        const dirTxt = livePending === 1 ? "COMPRA (LONG)" : (strat.allow_short ? "VENTA (SHORT)" : "SEÑAL BAJISTA (ignorada en spot)");
         html += `<div class="pending-note">⚡ Señal pendiente al próximo open: ${dirTxt}</div>`;
       }
       posBody.innerHTML = html;
     } else {
-      const p = liveRes.position;
+      const p = livePos;
       const isLong = p.dir === 1;
+      if (sh) unrealized = sh.c.unreal + sh.c.openPartial;
       pill.textContent = isLong ? "LONG ACTIVO" : "SHORT ACTIVO";
       pill.className = "status-pill " + (isLong ? "pill-long" : "pill-short");
 
@@ -639,39 +676,50 @@
           </div>
           <div class="mini-kpi">
             <span>Tamaño</span>
-            <strong class="mono">${formatUSD(p.notional)} (${strat.position_size_pct}%)</strong>
+            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? "1/12" + (strat.position_size_pct < 100 ? " × " + strat.position_size_pct + "%" : "") + " de la cuenta" : strat.position_size_pct + "%"})</strong>
           </div>
           <div class="mini-kpi">
             <span>Apertura (AST)</span>
             <strong class="mono">${fmtDateTimeAST.format(new Date(entryTimeMs))}</strong>
           </div>
-        </div>`;
+        </div>` + (sh ? `<button class="pf-btn pf-btn-danger detail-close-btn" data-coin="${state.symbol}" type="button">Cerrar operación</button>
+        <p class="pf-note">Cierra esta posición de papel al precio actual. Los cierres manuales se guardan en este dispositivo.</p>` : "");
     }
 
     // Live Equity Curve
     ensureEquityChart("live");
     const eqPts = [];
     const startSec = Math.floor(BOT_START_MS / 1000);
-    eqPts.push({ time: startSec - Math.floor(TF_CFG[state.tf].ms / 1000), value: 100.0 });
-    for (let k = 0; k < liveRes.eq.length; k++) {
-      eqPts.push({ time: Math.floor(ind.t[liveStart + k] / 1000), value: Number(liveRes.eq[k].toFixed(4)) });
+    eqPts.push({ time: startSec - Math.floor(TF_CFG[state.tf].ms / 1000), value: sh ? 0 : 100.0 });
+    if (sh) {
+      const ci = sh.v.r.syms.indexOf(state.symbol);
+      for (let k = 0; k < sh.v.r.curve.length; k++) {
+        eqPts.push({ time: Math.floor(sh.v.r.curve[k].time / 1000), value: Number(sh.v.r.contrib[k][ci].toFixed(4)) });
+      }
+    } else {
+      for (let k = 0; k < liveRes.eq.length; k++) {
+        eqPts.push({ time: Math.floor(ind.t[liveStart + k] / 1000), value: Number(liveRes.eq[k].toFixed(4)) });
+      }
     }
     if (eqPts.length === 1) {
-      eqPts.push({ time: Math.floor(Date.now() / 1000), value: 100.0 });
+      eqPts.push({ time: Math.floor(Date.now() / 1000), value: sh ? 0 : 100.0 });
     }
+    const dedupEq = [];
+    for (const q of eqPts) { if (dedupEq.length && dedupEq[dedupEq.length - 1].time === q.time) dedupEq[dedupEq.length - 1] = q; else dedupEq.push(q); }
+    eqPts.length = 0; eqPts.push(...dedupEq);
     liveEqSeries.setData(eqPts);
     liveEqChart.timeScale().fitContent();
 
     // Daily / Weekly P&L summary
-    renderPeriodSummary(liveRes.trades, closedBars);
+    renderPeriodSummary(coinTrades, closedBars);
 
     // Live Trades table
-    document.getElementById("live-trades-badge").textContent = `${liveRes.trades.length} ops`;
+    document.getElementById("live-trades-badge").textContent = `${coinTrades.length} ops`;
     const tbody = document.getElementById("live-trades-tbody");
-    if (liveRes.trades.length === 0) {
+    if (coinTrades.length === 0) {
       tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Aún no hay operaciones cerradas desde el 31 dic 2026 00:00 AST.</td></tr>`;
     } else {
-      const rows = [...liveRes.trades].reverse().map(tr => `
+      const rows = [...coinTrades].reverse().map(tr => `
         <tr>
           <td class="mono">
             <div>${fmtDateTimeAST.format(new Date(closedBars[tr.entry_i].time))}</div>
@@ -686,6 +734,7 @@
           <td class="num mono ${pnlClass(tr.pnl)}">
             <div>${formatSignedUSD(tr.pnl)}</div>
             <div>${formatSignedPct(tr.ret * 100)}</div>
+            ${tr.notional !== undefined && sh ? `<div class="muted-text">Tam. ${formatUSD(tr.notional)}</div>` : ""}
           </td>
         </tr>`).join("");
       tbody.innerHTML = rows;
@@ -831,6 +880,7 @@
     const data = state.cache[state.symbol + "|" + state.tf];
     if (!data) return;
     const vm = computeViewModels(data, state.tf, state.acc);
+    applySharedToChart(vm);
     if (data.formingBar && candleSeries && state.livePrice !== null) {
       candleSeries.update({
         time: Math.floor(data.formingBar.time / 1000),
@@ -867,7 +917,12 @@
     try {
       const data = await loadTimeframeData(tf, force, sym);
       if (state.tf !== tf || state.symbol !== sym) return; // user switched mid-flight
+      if (window.__RP_SHARED_API__) {
+        try { await window.__RP_SHARED_API__.ensureShared(tf, state.acc, force); } catch (e) { console.error(e); }
+        if (state.tf !== tf || state.symbol !== sym || state.view === "portfolio") return;
+      }
       const vm = computeViewModels(data, tf, state.acc);
+      applySharedToChart(vm);
       renderChart(data, vm);
       renderLiveTab(data, vm);
       renderHistoryTab(data, vm);
@@ -922,6 +977,7 @@
         const data = state.cache[state.symbol + "|" + state.tf];
         if (data) {
           const vm = computeViewModels(data, state.tf, state.acc);
+          applySharedToChart(vm);
           renderChart(data, vm);
           if (tab === "history" && h30EqChart) {
             const el = document.getElementById("h30-equity-chart");
@@ -947,7 +1003,7 @@
         state[key] = !state[key];
         e.currentTarget.classList.toggle("active", state[key]);
         const data = state.cache[state.symbol + "|" + state.tf];
-        if (data) renderChart(data, computeViewModels(data, state.tf, state.acc));
+        if (data) { const vmT = computeViewModels(data, state.tf, state.acc); applySharedToChart(vmT); renderChart(data, vmT); }
       });
     }
   }

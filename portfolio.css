@@ -109,3 +109,63 @@
   border: 1px solid rgba(212,175,55,0.35); border-radius: 999px; padding: 7px 14px;
   font: inherit; font-size: 13px; cursor: pointer;
 }
+
+/* Portfolio sections: Monedas / Posiciones abiertas / Histórico / Ajustes */
+.pf-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 0 0 12px; padding: 4px; border-radius: 14px;
+  background: rgba(255,255,255,0.03); border: 1px solid var(--border-soft); }
+.pf-tab { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--text-2); background: transparent; border: 0; border-radius: 10px;
+  padding: 8px 2px; cursor: pointer; white-space: nowrap; }
+.pf-tab.active { color: #1a1406; background: linear-gradient(180deg, #f4dc8d, #c9a13b); box-shadow: 0 4px 14px rgba(212,175,55,0.25); }
+.pf-tab-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: rgba(255,255,255,0.10); }
+.pf-tab.active .pf-tab-count { background: rgba(0,0,0,0.18); }
+.pf-panel { margin-bottom: 14px; }
+.pf-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.pf-note { margin-top: 10px; font-size: 11px; color: var(--text-2); }
+
+.pf-open-list, .pf-hist-list, .pf-manual-list { display: flex; flex-direction: column; gap: 10px; }
+.op-card { border-radius: 16px; padding: 12px; border: 1px solid rgba(212,175,55,0.22);
+  background: linear-gradient(160deg, #151824 0%, #0c0e15 100%); }
+.op-card.long { border-left: 3px solid var(--bull); }
+.op-card.short { border-left: 3px solid var(--bear); }
+.op-top { display: flex; align-items: center; gap: 8px; }
+.op-top .coin-logo { width: 30px; height: 30px; font-size: 9px; }
+.op-name { display: flex; flex-direction: column; flex: 1; }
+.op-name small { color: var(--text-2); font-size: 10px; }
+.op-pnl { text-align: right; font-weight: 700; }
+.op-pnl small { display: block; font-weight: 500; font-size: 11px; }
+.op-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.op-grid div { display: flex; flex-direction: column; }
+.op-grid small { font-size: 10px; color: var(--text-2); }
+.op-grid b { font-size: 12px; font-weight: 600; }
+.op-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+.pf-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+  color: var(--gold-bright); background: rgba(212,175,55,0.10); border: 1px solid rgba(212,175,55,0.35); }
+.pf-btn-danger { color: #fff; background: linear-gradient(180deg, #f0525f, #b3263a); border-color: rgba(240,82,95,0.6); }
+.pf-btn:disabled { opacity: 0.45; cursor: default; }
+
+.pf-filters { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: var(--text-2); }
+.pf-select { font: inherit; font-size: 12px; color: var(--text-0, #fff); background: #12141d; border: 1px solid rgba(212,175,55,0.3); border-radius: 8px; padding: 5px 8px; }
+.pf-wl { display: flex; gap: 4px; }
+.pf-hist-summary { font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+.hist-card { border-radius: 14px; padding: 10px 12px; border: 1px solid var(--border-soft); background: rgba(255,255,255,0.025); }
+.hist-card.win { border-left: 3px solid var(--bull); }
+.hist-card.loss { border-left: 3px solid var(--bear); }
+.hist-top { display: flex; align-items: center; gap: 8px; }
+.hist-top .coin-logo { width: 26px; height: 26px; font-size: 8px; }
+.hist-top b { flex: 1; }
+.hist-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 10px; margin-top: 8px; font-size: 11.5px; color: var(--text-1); }
+.hist-grid small { color: var(--text-2); }
+
+.manual-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border-soft); font-size: 12px; }
+.manual-row .manual-info { flex: 1; display: flex; flex-direction: column; }
+.manual-row small { color: var(--text-2); font-size: 10.5px; }
+.pf-settings-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+
+.rp-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(0,0,0,0.65); backdrop-filter: blur(4px); }
+.rp-modal-box { width: 100%; max-width: 340px; border-radius: 18px; padding: 18px; border: 1px solid rgba(212,175,55,0.4);
+  background: linear-gradient(160deg, #1a1d2a, #0c0e15); box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+.rp-modal-text { font-size: 13px; color: var(--text-1); margin: 10px 0 16px; line-height: 1.45; }
+.rp-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.detail-close-btn { margin-top: 12px; width: 100%; }
