@@ -31,7 +31,9 @@
     no_progress: "Sin avance",
     opposite_signal: "Señal opuesta",
     end_of_test: "Cierre período",
-    manual: "Cerrada manualmente"
+    manual: "Cerrada manualmente",
+    sl_manual: "SL manual",
+    tp_manual: "TP manual"
   };
 
   const COINS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX"];
@@ -433,6 +435,107 @@
     return { strat, liveStart, liveRes, liveStats, start30, res30, stats30, bh30, monthly };
   }
 
+  // ---- Open position lines: entry, stop loss, take profit ----
+  let positionLines = [];
+  let positionLineSig = "";
+  let positionLineData = null;
+
+  function levelPrice(v) {
+    if (v === null || v === undefined || !isFinite(v)) return "--";
+    const d = v >= 1000 ? 2 : v >= 1 ? 3 : 5;
+    return "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+
+  function placeLevelOverlay() {
+    if (!candleSeries) return;
+    const box = document.getElementById("chart-level-overlay");
+    if (!box) return;
+    for (const child of box.children) {
+      const y = candleSeries.priceToCoordinate(Number(child.dataset.price));
+      const h = document.getElementById("main-chart").clientHeight;
+      if (y === null || y < 0 || y > h - 18) { child.style.display = "none"; continue; }
+      child.style.display = "";
+      child.style.top = (y < 24 ? y + 2 : y - 20) + "px";
+    }
+    const items = [...box.children].filter(c => c.style.display !== "none").sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
+    for (let i = 1; i < items.length; i++) {
+      const prev = parseFloat(items[i - 1].style.top), cur = parseFloat(items[i].style.top);
+      if (cur - prev < 19) items[i].style.top = (prev + 19) + "px";
+    }
+  }
+
+  function renderPositionLines(data, vm) {
+    if (!candleSeries) return;
+    const sh = sharedFor(state.tf, state.acc, state.symbol);
+    const p = sh ? sh.c.pos : (vm && vm.liveRes ? vm.liveRes.position : null);
+    const items = [];
+    if (p) {
+      items.push({ kind: "entry", price: p.entry, color: "#F4DC8D", text: "Entrada " + levelPrice(p.entry) });
+      if (p.stop !== null && p.stop !== undefined && isFinite(p.stop)) {
+        const i = window.RPShared.levelInfo(p, p.stop);
+        items.push({ kind: "sl", price: p.stop, color: "#EF4444",
+          text: "SL " + levelPrice(p.stop) + " · " + formatSignedUSD(i.usd) + " / " + formatSignedPct(i.pct) + (p.userSl && p.stop_reason === "sl_manual" ? " · editado" : "") });
+      }
+      if (p.tp !== null && p.tp !== undefined && isFinite(p.tp)) {
+        const i = window.RPShared.levelInfo(p, p.tp);
+        items.push({ kind: "tp", price: p.tp, color: "#10B981",
+          text: "TP " + levelPrice(p.tp) + " · " + formatSignedUSD(i.usd) + " / " + formatSignedPct(i.pct) + (p.userTp ? " · editado" : "") });
+      }
+    }
+    const ref = data && data.closedBars.length ? data.closedBars[data.closedBars.length - 1].close : null;
+    const precision = ref === null ? 2 : ref >= 1000 ? 2 : ref >= 1 ? 3 : ref >= 0.01 ? 5 : 8;
+    const sig = JSON.stringify([state.symbol, state.tf, state.acc, precision, items]);
+    if (sig === positionLineSig) { placeLevelOverlay(); return; }
+    positionLineSig = sig;
+    for (const line of positionLines) { try { candleSeries.removePriceLine(line); } catch (_) {} }
+    positionLines = [];
+    positionLineData = items;
+
+    let overlay = document.getElementById("chart-level-overlay");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "chart-level-overlay";
+      document.getElementById("main-chart").appendChild(overlay);
+      mainChart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(placeLevelOverlay));
+      setInterval(() => { if (state.view === "detail" && positionLines.length) placeLevelOverlay(); }, 250);
+    }
+    candleSeries.applyOptions({
+      priceFormat: { type: "price", precision, minMove: Math.pow(10, -precision) },
+      autoscaleInfoProvider: original => {
+        const res = original();
+        if (!positionLineData || !positionLineData.length) return res;
+        const prices = positionLineData.map(x => x.price);
+        if (!res || !res.priceRange) return { priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } };
+        return Object.assign({}, res, { priceRange: {
+          minValue: Math.min(res.priceRange.minValue, ...prices),
+          maxValue: Math.max(res.priceRange.maxValue, ...prices)
+        } });
+      }
+    });
+    overlay.innerHTML = "";
+    for (const it of items) {
+      positionLines.push(candleSeries.createPriceLine({
+        price: it.price, color: it.color, lineWidth: 2,
+        lineStyle: it.kind === "entry" ? 0 : 2,
+        axisLabelVisible: true, title: ""
+      }));
+      const label = document.createElement("div");
+      label.className = "chart-level-label " + it.kind;
+      label.dataset.price = String(it.price);
+      label.textContent = it.text;
+      overlay.appendChild(label);
+    }
+    const summary = document.getElementById("chart-level-summary");
+    if (summary) {
+      summary.classList.toggle("hidden", !p);
+      if (p) {
+        summary.innerHTML = items.map(it => '<span class="chart-level-chip ' + it.kind + '">' + it.text + "</span>").join("") +
+          ((p.tp === null || p.tp === undefined) ? '<span class="chart-level-chip none">Sin TP</span>' : "");
+      } else summary.innerHTML = "";
+    }
+    requestAnimationFrame(placeLevelOverlay);
+  }
+
   function renderChart(data, vm) {
     ensureMainChart();
     const { closedBars, formingBar, ind } = data;
@@ -561,6 +664,7 @@
       mainChart.timeScale().fitContent();
     }
     document.getElementById("chart-tf-label").textContent = state.tf;
+    renderPositionLines(data, vm);
   }
 
   // Shared $100 account (all 12 coins) for the current tf x account, provided by portfolio.js.
@@ -647,20 +751,20 @@
       const p = livePos;
       const isLong = p.dir === 1;
       if (sh) unrealized = sh.c.unreal + sh.c.openPartial;
-      pill.textContent = isLong ? "LONG ACTIVO" : "SHORT ACTIVO";
+      pill.textContent = (isLong ? "LONG ACTIVO" : "SHORT ACTIVO") + (p.edited ? " · editado" : "");
       pill.className = "status-pill " + (isLong ? "pill-long" : "pill-short");
 
       const entryTimeMs = closedBars[p.i].time;
       const heldMs = Date.now() - entryTimeMs;
       const barsHeld = n - p.i;
       const unrlPct = (unrealized / p.notional) * 100;
-      const stopTxt = p.stop !== null ? `${formatUSD(p.stop)} (${REASON_ES[p.stop_reason] || p.stop_reason})` : "Sin stop fijo";
+      const stopTxt = p.stop !== null ? `${levelPrice(p.stop)} (${REASON_ES[p.stop_reason] || p.stop_reason})` : "Sin stop fijo";
 
       posBody.innerHTML = `
         <div class="pos-grid">
           <div class="mini-kpi">
             <span>Entrada</span>
-            <strong class="mono">${formatUSD(p.entry)}</strong>
+            <strong class="mono">${levelPrice(p.entry)}</strong>
           </div>
           <div class="mini-kpi">
             <span>Stop Actual</span>
@@ -682,7 +786,8 @@
             <span>Apertura (AST)</span>
             <strong class="mono">${fmtDateTimeAST.format(new Date(entryTimeMs))}</strong>
           </div>
-        </div>` + (sh ? `<button class="pf-btn pf-btn-danger detail-close-btn" data-coin="${state.symbol}" type="button">Cerrar operación</button>
+        </div>` + (sh ? window.__RP_SHARED_API__.levelsHtml(p, state.symbol) : "") +
+      (sh ? `<button class="pf-btn pf-btn-danger detail-close-btn" data-coin="${state.symbol}" type="button">Cerrar operación</button>
         <p class="pf-note">Cierra esta posición de papel al precio actual. Los cierres manuales se guardan en este dispositivo.</p>` : "");
     }
 
@@ -742,6 +847,8 @@
 
     // Recent Red Pill signals
     renderRecentSignals(data);
+    if (candleSeries) renderPositionLines(data, vm);
+    if (window.__RP_SHARED_API__ && window.__RP_SHARED_API__.updateEditPreview) window.__RP_SHARED_API__.updateEditPreview();
   }
 
   function renderPeriodSummary(trades, closedBars) {
@@ -1012,6 +1119,10 @@
   window.__RP_STATE__ = state;
   window.__RP_INTERNALS__ = { loadTimeframeData, computeViewModels, COINS, BOT_START_MS, TF_CFG, formatUSD, formatSignedUSD, formatSignedPct, pnlClass, fmtDateTimeAST, REASON_ES };
   window.__RP_REFRESH__ = refreshCurrentView;
+  Object.defineProperty(window, "__RP_CHART_LINES__", { get: () => ({
+    lines: positionLines.map(l => Object.assign({}, l.options())),
+    overlay: [...document.querySelectorAll("#chart-level-overlay .chart-level-label")].map(e => ({ text: e.textContent, top: e.style.top, display: e.style.display }))
+  }) });
 
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();

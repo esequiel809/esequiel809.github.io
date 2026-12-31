@@ -36,6 +36,12 @@
         pos.trail_on = true;
       }
     }
+    pos.baseStop = pos.stop;
+    pos.baseStopReason = pos.stop_reason;
+    pos.baseTp = pos.tp;
+    pos.userSl = false;
+    pos.userTp = false;
+    pos.edited = false;
     return pos;
   }
 
@@ -66,7 +72,9 @@
    */
   // manualCloses: [{ sym, entry_t, close_t, price }] for this tf x account (saved on this device).
   // barMs: bar duration, needed to place manual closes inside a bar.
-  function simulateShared(coins, strategy, startMs, manualCloses, barMs) {
+  // overrides: [{ sym, entry_t, set_t, sl, tp, slEdited, tpEdited, restore }] for this tf x account.
+  // Each override applies from the bar in which it was set, until changed or restored.
+  function simulateShared(coins, strategy, startMs, manualCloses, barMs, overrides) {
     const p = strategy.engine_params;
     const fee = strategy.fee_per_side;
     const allowShort = strategy.allow_short;
@@ -90,7 +98,9 @@
     for (const c of C) bySym[c.sym] = c;
     const mc = (manualCloses || []).filter(m => bySym[m.sym] && m.close_t >= startMs && m.price > 0)
       .slice().sort((a, b) => a.close_t - b.close_t || coins.findIndex(x => x.sym === a.sym) - coins.findIndex(x => x.sym === b.sym));
-    const split = mc.length > 0 && barMs > 0;
+    const ov = (overrides || []).filter(m => bySym[m.sym] && m.set_t >= startMs)
+      .slice().sort((a, b) => a.set_t - b.set_t);
+    const split = (mc.length > 0 || ov.length > 0) && barMs > 0;
     // events: [time, priority, type, payload]; priority 0 = bar close (manage), 1 = bar open (pending), 2 = manual close
     const events = [];
     for (const t of timesSet) {
@@ -98,6 +108,8 @@
       else events.push([t, 0, "bar", t]);
     }
     if (split) for (const m of mc) events.push([m.close_t, 2, "manual", m]);
+    if (split) for (const m of ov) events.push([m.set_t, 2, "override", m]);
+    // same-time events of the same kind keep insertion order (stable sort)
     events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
     let bal = 100; // realized balance
@@ -160,16 +172,37 @@
           const favor = dr === 1 ? hi : lo;
           let exited = false;
           if (pos.stop !== null && (adverse - pos.stop) * dr <= 0) {
-            const px = (op - pos.stop) * dr <= 0 ? op : pos.stop;
+            const stopOpen = (pos.userSl && pos.editBar === T && pos.editTime > T) ? pos.stop : op;
+            const px = (stopOpen - pos.stop) * dr <= 0 ? stopOpen : pos.stop;
             record(c, pos, px, i, T, pos.stop_reason);
             c.pos = null; exited = true;
           }
-          if (!exited) {
+          if (!exited && pos.userTp && pos.tp !== null) {
+            const tpHit = (favor - pos.tp) * dr >= 0;
+            const partialFirst = pos.tp1 !== null && !pos.partial && (pos.tp - pos.tp1) * dr > 0 && (favor - pos.tp1) * dr >= 0;
+            if (partialFirst) {
+              const ppx = (op - pos.tp1) * dr >= 0 ? op : pos.tp1;
+              bal += partialClose(pos, ppx, fee);
+              pos.partial = true;
+              pos.baseTp1Hit = true;
+              if (p.be_after_partial !== false) {
+                if (pos.stop === null || (pos.entry - pos.stop) * dr > 0) { pos.stop = pos.entry; pos.stop_reason = "breakeven"; }
+              }
+              pos.trail_on = true;
+            }
+            if (tpHit) {
+              const tpOpen = (pos.editBar === T && pos.editTime > T) ? pos.tp : op;
+              const px = (tpOpen - pos.tp) * dr >= 0 ? tpOpen : pos.tp;
+              record(c, pos, px, i, T, "tp_manual");
+              c.pos = null; exited = true;
+            }
+          } else if (!exited) {
             if (pos.tp !== null && (favor - pos.tp) * dr >= 0) {
               const px = (op - pos.tp) * dr >= 0 ? op : pos.tp;
               record(c, pos, px, i, T, "take_profit");
               c.pos = null; exited = true;
             } else if (pos.tp1 !== null && !pos.partial && (favor - pos.tp1) * dr >= 0) {
+              pos.baseTp1Hit = true;
               const px = (op - pos.tp1) * dr >= 0 ? op : pos.tp1;
               bal += partialClose(pos, px, fee);
               pos.partial = true;
@@ -199,6 +232,7 @@
               c.pos = null;
             }
           }
+          if (c.pos !== null) updateBase(pos, hi, lo);
           if (c.pos !== null) {
             const age = i - pos.i + 1;
             if (meme) {
@@ -241,12 +275,62 @@
       c.pending = 0; // waits for the next signal
     }
 
+    function tighter(pos, stop, level) {
+      return stop === null || (level - stop) * pos.dir > 0;
+    }
+
+    function applyOverride(m) {
+      const c = bySym[m.sym];
+      const pos = c.pos;
+      if (!pos || pos.t !== m.entry_t) return;
+      pos.userSl = false;
+      pos.userTp = false;
+      pos.stop = pos.baseStop;
+      pos.stop_reason = pos.baseStopReason;
+      pos.tp = pos.baseTp;
+      pos.edited = !m.restore;
+      if (m.restore) return;
+      if (m.slEdited && m.sl > 0) {
+        pos.userSl = true;
+        pos.stop = m.sl;
+        pos.stop_reason = "sl_manual";
+      }
+      if (m.tpEdited && m.tp > 0) {
+        pos.userTp = true;
+        pos.tp = m.tp;
+      }
+      pos.edited = pos.userSl || pos.userTp;
+      const anchor = c.ind.t.length ? c.ind.t[c.ind.t.length - 1] : startMs;
+      pos.editBar = anchor + Math.floor((m.set_t - anchor) / barMs) * barMs;
+      pos.editTime = m.set_t;
+    }
+
+    function updateBase(pos, hi, lo) {
+      // Track where the unmodified strategy's stop would be, so "Restaurar a la estrategia" can return to it.
+      const favor = pos.dir === 1 ? hi : lo;
+      if (pos.baseTp1Hit) {
+        if (tighter(pos, pos.baseStop, pos.entry) && p.be_after_partial !== false) { pos.baseStop = pos.entry; pos.baseStopReason = "breakeven"; }
+        pos.baseTp1Hit = false;
+      }
+      if (pos.be) {
+        if (!pos.baseBe) {
+          pos.baseBe = true;
+          if (tighter(pos, pos.baseStop, pos.entry)) { pos.baseStop = pos.entry; pos.baseStopReason = "breakeven"; }
+        }
+      }
+      if (pos.trail_on && pos.trail !== null) {
+        const tr = pos.trail_pct ? pos.peak * (1 - pos.dir * pos.trail) : pos.peak - pos.dir * pos.trail;
+        if (tighter(pos, pos.baseStop, tr)) { pos.baseStop = tr; pos.baseStopReason = "trailing_stop"; }
+      }
+    }
+
     for (const ev of events) {
       const T = ev[3];
       if (ev[2] === "bar") { phaseOpen(T); phaseManage(T); markCurve(T); }
       else if (ev[2] === "open") phaseOpen(T);
       else if (ev[2] === "close") { phaseManage(T); markCurve(T); }
       else if (ev[2] === "manual") applyManual(ev[3]);
+      else if (ev[2] === "override") applyOverride(ev[3]);
     }
 
     const perCoin = {};
@@ -298,7 +382,17 @@
     return lo;
   }
 
-  const api = { simulateShared };
+
+  function levelInfo(pos, price) {
+    if (price === null || price === undefined || !isFinite(price)) return null;
+    const pct = (price - pos.entry) / pos.entry * pos.dir * 100;
+    const usd = pos.units * (price - pos.entry) * pos.dir;
+    return { usd, pct };
+  }
+  function targetPrice(pos) {
+    return pos && pos.tp !== null && pos.tp !== undefined ? pos.tp : null;
+  }
+  const api = { simulateShared, levelInfo, targetPrice };
   root.RPShared = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

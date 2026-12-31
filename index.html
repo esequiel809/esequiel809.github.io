@@ -176,6 +176,20 @@
             <button id="pf-clear-manual" class="pf-btn pf-btn-danger" type="button">Borrar todos los cierres manuales</button>
           </div>
         </section>
+        <section class="card" style="margin-top:12px">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Ajustes · cambios de SL / TP</h3>
+              <p class="card-sub">Los cambios de SL / TP se guardan en este dispositivo</p>
+            </div>
+            <span id="pf-sltp-count" class="muted-pill mono">0</span>
+          </div>
+          <div id="pf-sltp-list" class="pf-manual-list"></div>
+          <div class="pf-settings-actions">
+            <button id="pf-sltp-undo" class="pf-btn" type="button">Deshacer el último cambio de SL / TP</button>
+            <button id="pf-sltp-clear" class="pf-btn pf-btn-danger" type="button">Borrar todos los cambios de SL / TP</button>
+          </div>
+        </section>
       </section>
 
       <section class="card pf-feed-card">
@@ -217,6 +231,7 @@
         <span><i class="dot dot-bear"></i> Ruptura bajista (B)</span>
         <span><i class="dot dot-gold"></i> Entrada / Salida Bot</span>
       </div>
+      <div id="chart-level-summary" class="chart-level-summary hidden"></div>
     </section>
 
     <!-- Navigation Tabs -->

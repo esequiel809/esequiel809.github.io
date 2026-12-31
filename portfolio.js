@@ -49,12 +49,12 @@
     try { localStorage.setItem(MANUAL_KEY, JSON.stringify(list)); } catch (e) { console.error(e); }
   }
   function manualFor(tf, acc) { return loadManual().filter(m => m.tf === tf && m.acc === acc); }
-  function manualSig(tf, acc) { return manualFor(tf, acc).map(m => m.sym + ":" + m.entry_t + ":" + m.close_t + ":" + m.price).join(";"); }
+  function manualSig(tf, acc) { return manualFor(tf, acc).map(m => m.sym + ":" + m.entry_t + ":" + m.close_t + ":" + m.price).join(";") + "#" + JSON.stringify(ovFor(tf, acc)); }
 
   function simulateInto(tf, acc) {
     const coins = COINS.filter(s => pf.data[s + "|" + tf]).map(s => ({ sym: s, ind: pf.data[s + "|" + tf].ind }));
     if (!coins.length) throw new Error("No se pudo cargar ninguna moneda");
-    const res = window.RPShared.simulateShared(coins, window.RP_STRATEGIES[tf][acc], I.BOT_START_MS, manualFor(tf, acc), I.TF_CFG[tf].ms);
+    const res = window.RPShared.simulateShared(coins, window.RP_STRATEGIES[tf][acc], I.BOT_START_MS, manualFor(tf, acc), I.TF_CFG[tf].ms, ovFor(tf, acc));
     res.tf = tf; res.acc = acc; res.loaded = coins.map(c => c.sym);
     res.msig = manualSig(tf, acc);
     res.stamp = coins.map(c => { const d = pf.data[c.sym + "|" + tf]; return c.sym + ":" + d.closedBars.length + ":" + (d.closedBars.length ? d.closedBars[d.closedBars.length - 1].time : 0); }).join(",");
@@ -243,6 +243,7 @@
     return '<span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + side + "</span>" +
       '<span class="mono"> ' + I.formatUSD(size) + " @ " + fmtPrice(p.entry) + "</span>" +
       '<span class="pf-stop mono">Stop ' + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</span>" +
+      '<span class="pf-stop mono">' + (has(p.tp) ? "TP " + fmtPrice(p.tp) : "Sin TP") + "</span>" + badge(p) +
       '<span class="mono ' + I.pnlClass(c.unreal + c.openPartial) + '">' + I.formatSignedUSD(c.unreal + c.openPartial) + "</span>";
   }
 
@@ -368,7 +369,7 @@
       const pct = size > 0 ? upnl / size * 100 : 0;
       const px = priceOf(c.sym, p ? c.pc.lastClose : null);
       return '<article class="op-card ' + (p.dir === 1 ? "long" : "short") + '" data-coin="' + c.sym + '">' +
-        '<div class="op-top">' + logo(c.sym) + '<div class="op-name"><strong>' + c.sym + ' <span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + (p.dir === 1 ? "LONG" : "SHORT") + '</span></strong><small>' + COIN_NAMES[c.sym] + " · abierta " + I.fmtDateTimeAST.format(new Date(p.t)) + "</small></div>" +
+        '<div class="op-top">' + logo(c.sym) + '<div class="op-name"><strong>' + c.sym + ' <span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + (p.dir === 1 ? "LONG" : "SHORT") + '</span>' + badge(p) + '</strong><small>' + COIN_NAMES[c.sym] + " · abierta " + I.fmtDateTimeAST.format(new Date(p.t)) + "</small></div>" +
         '<div class="op-pnl mono ' + I.pnlClass(upnl) + '">' + I.formatSignedUSD(upnl) + "<small>" + I.formatSignedPct(pct) + "</small></div></div>" +
         '<div class="op-grid">' +
           '<div><small>Tamaño</small><b class="mono">' + I.formatUSD(size) + "</b></div>" +
@@ -378,6 +379,7 @@
           '<div><small>Tiempo abierta</small><b class="mono">' + fmtDur(now - p.t) + "</b></div>" +
           '<div><small>P&amp;L no realizado</small><b class="mono ' + I.pnlClass(upnl) + '">' + I.formatSignedUSD(upnl) + "</b></div>" +
         "</div>" +
+        levelsHtml(p, c.sym) +
         '<div class="op-actions"><button class="pf-btn pf-btn-danger close-op-btn" data-coin="' + c.sym + '" type="button">Cerrar operación</button></div>' +
       "</article>";
     }).join("");
@@ -452,6 +454,8 @@
     renderOpen(v);
     renderHistory(v);
     renderSettings();
+    renderOvSettings();
+    if (editCtx) updateEditPreview();
   }
 
   function showPortfolio() {
@@ -471,6 +475,347 @@
     el("detail-coin-name").textContent = sym + " / USDT";
     window.scrollTo(0, 0);
     window.__RP_REFRESH__(false);
+  }
+
+  // ---- User SL / TP edits ----
+  const SLTP_KEY = "rp_sltp_overrides_v1";
+  function ovKey(sym, tf, acc, entryT) { return [sym, tf, acc, entryT].join("|"); }
+  function loadOv() {
+    try {
+      const o = JSON.parse(localStorage.getItem(SLTP_KEY) || "{}");
+      return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+    } catch (e) { return {}; }
+  }
+  function saveOv(o) {
+    try { localStorage.setItem(SLTP_KEY, JSON.stringify(o)); return true; }
+    catch (e) { console.error(e); return false; }
+  }
+  function ovFor(tf, acc) {
+    const out = [];
+    const o = loadOv();
+    for (const k of Object.keys(o)) {
+      if (!Array.isArray(o[k])) continue;
+      for (const m of o[k]) if (m.tf === tf && m.acc === acc) out.push(m);
+    }
+    return out.sort((a, b) => a.set_t - b.set_t);
+  }
+  function has(v) { return v !== null && v !== undefined && isFinite(v); }
+  function levelStats(p, price) {
+    const i = window.RPShared.levelInfo(p, price);
+    if (!i) return "";
+    return I.formatSignedUSD(i.usd) + " / " + I.formatSignedPct(i.pct);
+  }
+  function badge(p) { return p && p.edited ? ' <span class="edited-badge">editado</span>' : ""; }
+  function levelsHtml(p, sym, strategyStopText) {
+    const sl = p.stop, tp = window.RPShared.targetPrice(p);
+    let partial = "";
+    if (!has(tp) && has(p.tp1) && !p.partial) {
+      partial = '<div class="level-note">La estrategia vende la mitad en ' + fmtPrice(p.tp1) + " y luego sigue el precio.</div>";
+    }
+    return '<div class="levels-box">' +
+      '<div class="level-row sl"><span class="level-name">Stop Loss</span><div><b class="mono">' +
+        (has(sl) ? fmtPrice(sl) : "Sin SL") + (p.userSl ? badge({ edited: true }) : "") + "</b>" +
+        '<small class="mono">' + (has(sl) ? levelStats(p, sl) + " si se toca" + (strategyStopText ? " · " + strategyStopText : "") : "Sin stop fijo") + "</small></div></div>" +
+      '<div class="level-row tp"><span class="level-name">Take Profit</span><div><b class="mono">' +
+        (has(tp) ? fmtPrice(tp) : "Sin TP") + (p.userTp ? badge({ edited: true }) : "") + "</b>" +
+        '<small class="mono">' + (has(tp) ? levelStats(p, tp) + " si se toca" : "Esta posición no tiene Take Profit") + "</small></div></div>" +
+      partial +
+      '<button class="pf-btn edit-sltp-btn" data-coin="' + sym + '" type="button">Editar SL / TP</button>' +
+      "</div>";
+  }
+
+  function fmtInput(v) {
+    if (!has(v)) return "";
+    const d = v >= 1000 ? 2 : v >= 1 ? 4 : v >= 0.01 ? 6 : 8;
+    return String(Number(Number(v).toFixed(d)));
+  }
+  function parseNum(s) {
+    s = String(s === undefined || s === null ? "" : s).trim().replace(",", ".");
+    if (s === "" || s === "-" || s === "+" || s === ".") return null;
+    const n = Number(s);
+    return isFinite(n) ? n : NaN;
+  }
+
+  let editCtx = null;
+  function ensureEditModal() {
+    if (el("sltp-modal")) return;
+    const m = document.createElement("div");
+    m.id = "sltp-modal";
+    m.className = "rp-modal hidden";
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-modal", "true");
+    m.setAttribute("aria-labelledby", "sltp-title");
+    m.innerHTML =
+      '<div class="rp-modal-box sltp-box">' +
+        '<div class="sltp-head"><div><h3 id="sltp-title" class="card-title">Editar SL / TP</h3><p id="sltp-sub" class="card-sub"></p></div>' +
+        '<button id="sltp-x" class="sltp-x" type="button" aria-label="Cerrar">×</button></div>' +
+        '<div id="sltp-info" class="sltp-info"></div>' +
+        '<div class="sltp-modes" role="group" aria-label="Modo de edición">' +
+          '<button type="button" data-sltp-mode="price" class="active">Por precio</button>' +
+          '<button type="button" data-sltp-mode="pct">Por % desde entrada</button>' +
+        "</div>" +
+        '<div class="sltp-section sl"><div class="sltp-label"><b>Stop Loss</b><span id="sltp-sl-preview" class="mono"></span></div>' +
+          '<div class="sltp-fields sltp-price-field"><label>Precio (USDT)<input id="sltp-sl-price" type="text" inputmode="decimal" autocomplete="off"></label></div>' +
+          '<div class="sltp-fields sltp-pct-field hidden"><label>% desde entrada<input id="sltp-sl-pct" type="text" inputmode="decimal" autocomplete="off"></label>' +
+          '<div class="sltp-quick"><button type="button" data-quick="sl" data-val="-0.5">−0.5%</button><button type="button" data-quick="sl" data-val="-1">−1%</button><button type="button" data-quick="sl" data-val="-2">−2%</button></div></div></div>' +
+        '<div class="sltp-section tp"><div class="sltp-label"><b>Take Profit</b><span id="sltp-tp-preview" class="mono"></span></div>' +
+          '<div class="sltp-fields sltp-price-field"><label>Precio (USDT)<input id="sltp-tp-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Sin TP"></label></div>' +
+          '<div class="sltp-fields sltp-pct-field hidden"><label>% desde entrada<input id="sltp-tp-pct" type="text" inputmode="decimal" autocomplete="off" placeholder="Sin TP"></label>' +
+          '<div class="sltp-quick"><button type="button" data-quick="tp" data-val="1">+1%</button><button type="button" data-quick="tp" data-val="2">+2%</button><button type="button" data-quick="tp" data-val="3">+3%</button></div></div></div>' +
+        '<p id="sltp-hint" class="sltp-hint"></p>' +
+        '<div id="sltp-error" class="sltp-error" role="alert"></div>' +
+        '<div class="sltp-buttons"><button id="sltp-save" class="pf-btn sltp-save" type="button">Guardar</button>' +
+          '<button id="sltp-restore" class="pf-btn" type="button">Restaurar a la estrategia</button></div>' +
+        '<p class="pf-note">Solo cambia esta posición. Se guarda en este dispositivo y se aplica desde la vela actual.</p>' +
+      "</div>";
+    document.body.appendChild(m);
+
+    const close = () => { m.classList.add("hidden"); editCtx = null; };
+    el("sltp-x").addEventListener("click", close);
+    m.addEventListener("click", (e) => { if (e.target === m) close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && editCtx) close(); });
+
+    m.querySelectorAll("[data-sltp-mode]").forEach(b => b.addEventListener("click", () => setEditMode(b.dataset.sltpMode)));
+    for (const kind of ["sl", "tp"]) {
+      el("sltp-" + kind + "-price").addEventListener("input", () => editInput(kind, "price"));
+      el("sltp-" + kind + "-pct").addEventListener("input", () => editInput(kind, "pct"));
+    }
+    m.querySelectorAll("[data-quick]").forEach(b => b.addEventListener("click", () => {
+      el("sltp-" + b.dataset.quick + "-pct").value = b.dataset.val;
+      editInput(b.dataset.quick, "pct");
+    }));
+    el("sltp-save").addEventListener("click", saveEdit);
+    el("sltp-restore").addEventListener("click", () => {
+      if (!editCtx) return;
+      const ctx = editCtx;
+      const o = loadOv();
+      const k = ovKey(ctx.sym, ctx.tf, ctx.acc, ctx.entryT);
+      if (o[k] && o[k].length) {
+        const last = o[k][o[k].length - 1];
+        if (!last.restore) {
+          o[k].push({ sym: ctx.sym, tf: ctx.tf, acc: ctx.acc, entry_t: ctx.entryT, set_t: Date.now(), restore: true });
+          if (!saveOv(o)) { el("sltp-error").textContent = "No se pudo guardar en este dispositivo."; return; }
+        }
+      }
+      close();
+      rerenderEverywhere();
+    });
+  }
+
+  function setEditMode(mode) {
+    if (!editCtx) return;
+    editCtx.mode = mode;
+    const m = el("sltp-modal");
+    m.querySelectorAll("[data-sltp-mode]").forEach(b => b.classList.toggle("active", b.dataset.sltpMode === mode));
+    m.querySelectorAll(".sltp-price-field").forEach(x => x.classList.toggle("hidden", mode !== "price"));
+    m.querySelectorAll(".sltp-pct-field").forEach(x => x.classList.toggle("hidden", mode !== "pct"));
+    updateEditPreview();
+  }
+
+  function openEdit(sym) {
+    const tf = state.tf, acc = state.acc;
+    const v = view(tf, acc);
+    const c = v && v.coins[sym];
+    if (!c || !c.pos) return;
+    ensureEditModal();
+    const p = c.pos;
+    editCtx = {
+      sym, tf, acc, entryT: p.t, mode: "price",
+      sl: has(p.stop) ? p.stop : null,
+      tp: has(p.tp) ? p.tp : null,
+      slEdited: !!p.userSl && p.stop_reason === "sl_manual",
+      tpEdited: !!p.userTp
+    };
+    // Keep an existing user SL as user SL even if trailing later moved it; only a new change replaces it.
+    editCtx.keepExistingSl = !!p.userSl;
+    editCtx.existingSl = p.userStop !== undefined ? p.userStop : null;
+    const stored = loadOv()[ovKey(sym, tf, acc, p.t)] || [];
+    const last = stored.length ? stored[stored.length - 1] : null;
+    editCtx.prev = last && !last.restore ? last : null;
+
+    el("sltp-title").textContent = "Editar SL / TP · " + sym;
+    el("sltp-sub").textContent = (p.dir === 1 ? "LONG" : "SHORT") + " · " + tf + " · " + (ACC_ES[acc] || acc);
+    for (const kind of ["sl", "tp"]) {
+      const val = editCtx[kind];
+      el("sltp-" + kind + "-price").value = fmtInput(val);
+      el("sltp-" + kind + "-pct").value = has(val) ? String(Number(((val - p.entry) / p.entry * p.dir * 100).toFixed(2))) : "";
+    }
+    el("sltp-restore").disabled = !p.edited;
+    el("sltp-modal").classList.remove("hidden");
+    setEditMode("price");
+  }
+
+  function editCurrent() {
+    if (!editCtx) return null;
+    const v = view(editCtx.tf, editCtx.acc);
+    const c = v && v.coins[editCtx.sym];
+    if (!c || !c.pos || c.pos.t !== editCtx.entryT) return null;
+    return c;
+  }
+
+  function editInput(kind, from) {
+    const c = editCurrent();
+    if (!c) { updateEditPreview(); return; }
+    const p = c.pos;
+    const n = parseNum(el("sltp-" + kind + "-" + from).value);
+    let price;
+    if (n === null) price = null;
+    else if (Number.isNaN(n)) price = NaN;
+    else if (from === "price") price = n;
+    else price = p.entry * (1 + p.dir * n / 100);
+    editCtx[kind] = price;
+    editCtx[kind + "Edited"] = true;
+    editCtx[kind + "Changed"] = true;
+    if (from === "price") {
+      el("sltp-" + kind + "-pct").value = has(price) ? String(Number(((price - p.entry) / p.entry * p.dir * 100).toFixed(2))) : "";
+    } else {
+      el("sltp-" + kind + "-price").value = has(price) ? fmtInput(price) : "";
+    }
+    updateEditPreview();
+  }
+
+  function validateEdit(c) {
+    if (!c) return "Esta posición ya no está abierta.";
+    const p = c.pos, ctx = editCtx;
+    const cur = priceOf(ctx.sym, c.px || c.pc.lastClose);
+    const sl = ctx.sl, tp = ctx.tp;
+    if (sl !== null && (!isFinite(sl) || sl <= 0)) return "Escribe un Stop Loss válido, mayor que 0.";
+    if (tp !== null && (!isFinite(tp) || tp <= 0)) return "Escribe un Take Profit válido, mayor que 0.";
+    if (sl === null && has(p.stop)) return "Escribe un Stop Loss válido.";
+    if (tp === null && has(p.tp)) return "Escribe un Take Profit válido o restaura la estrategia.";
+    if (p.dir === 1) {
+      if (sl !== null && !(sl < cur)) return "En LONG, el Stop Loss debe estar por debajo del precio actual (" + fmtPrice(cur) + ").";
+      if (tp !== null && !(tp > cur)) return "En LONG, el Take Profit debe estar por encima del precio actual (" + fmtPrice(cur) + ").";
+    } else {
+      if (sl !== null && !(sl > cur)) return "En SHORT, el Stop Loss debe estar por encima del precio actual (" + fmtPrice(cur) + ").";
+      if (tp !== null && !(tp < cur)) return "En SHORT, el Take Profit debe estar por debajo del precio actual (" + fmtPrice(cur) + ").";
+    }
+    return "";
+  }
+
+  function updateEditPreview() {
+    if (!editCtx) return;
+    const c = editCurrent();
+    const ctx = editCtx;
+    if (c) {
+      const p = c.pos;
+      const cur = priceOf(ctx.sym, c.px || c.pc.lastClose);
+      el("sltp-info").innerHTML =
+        '<div><small>Entrada</small><b class="mono">' + fmtPrice(p.entry) + "</b></div>" +
+        '<div><small>Precio actual</small><b class="mono">' + fmtPrice(cur) + "</b></div>" +
+        '<div><small>Tamaño</small><b class="mono">' + I.formatUSD(p.notional * p.units / p.units0) + "</b></div>";
+      for (const kind of ["sl", "tp"]) {
+        const val = ctx[kind];
+        const i = window.RPShared.levelInfo(p, has(val) && val > 0 ? val : NaN);
+        const prev = el("sltp-" + kind + "-preview");
+        if (i) {
+          const word = kind === "sl" ? (i.usd < 0 ? "Riesgo " : "Si toca SL ") : (i.usd < 0 ? "Si toca TP " : "Ganancia ");
+          prev.textContent = word + I.formatUSD(Math.abs(i.usd)) + " (" + I.formatSignedPct(i.pct) + ")" +
+            (ctx.mode === "pct" ? " · " + fmtPrice(val) : "");
+          prev.className = "mono " + I.pnlClass(i.usd);
+        } else {
+          prev.textContent = kind === "tp" && val === null ? "Sin TP" : (kind === "sl" && val === null ? "Sin SL" : "--");
+          prev.className = "mono";
+        }
+      }
+      const rule = p.dir === 1 ? "Orden requerido: Stop Loss < precio actual < Take Profit." : "Orden requerido: Take Profit < precio actual < Stop Loss.";
+      el("sltp-hint").textContent = rule + (ctx.mode === "pct" ? " En porcentaje: − = pérdida, + = ganancia" + (p.dir === -1 ? " (en SHORT, ganar significa que el precio baja)." : ".") : "") + " Importes sin comisiones.";
+    }
+    const err = validateEdit(c);
+    el("sltp-error").textContent = err;
+    el("sltp-error").classList.toggle("hidden", !err);
+    el("sltp-save").disabled = !!err;
+  }
+
+  function saveEdit() {
+    if (!editCtx) return;
+    const c = editCurrent();
+    const err = validateEdit(c);
+    if (err) { updateEditPreview(); return; }
+    const ctx = editCtx, p = c.pos;
+    const prev = ctx.prev;
+    const ev = {
+      sym: ctx.sym, tf: ctx.tf, acc: ctx.acc, entry_t: ctx.entryT, set_t: Date.now(),
+      sl: null, tp: null, slEdited: false, tpEdited: false
+    };
+    if (ctx.slChanged) {
+      if (ctx.sl !== null) { ev.slEdited = true; ev.sl = ctx.sl; }
+    } else if (prev && prev.slEdited) {
+      ev.slEdited = true;
+      // preserve the stop currently in effect if trailing improved it
+      ev.sl = p.stop_reason === "sl_manual" ? prev.sl : p.stop;
+    }
+    if (ctx.tpChanged) {
+      if (ctx.tp !== null) { ev.tpEdited = true; ev.tp = ctx.tp; }
+    } else if (prev && prev.tpEdited) {
+      ev.tpEdited = true; ev.tp = prev.tp;
+    }
+    if (!ev.slEdited && !ev.tpEdited) {
+      el("sltp-error").textContent = "Cambia el Stop Loss o el Take Profit antes de guardar.";
+      el("sltp-error").classList.remove("hidden");
+      return;
+    }
+    const o = loadOv();
+    const k = ovKey(ctx.sym, ctx.tf, ctx.acc, ctx.entryT);
+    if (!Array.isArray(o[k])) o[k] = [];
+    o[k].push(ev);
+    if (!saveOv(o)) {
+      el("sltp-error").textContent = "No se pudo guardar en este dispositivo.";
+      el("sltp-error").classList.remove("hidden");
+      return;
+    }
+    el("sltp-modal").classList.add("hidden");
+    editCtx = null;
+    rerenderEverywhere();
+  }
+
+  function renderOvSettings() {
+    const box = el("pf-sltp-list");
+    if (!box) return;
+    const o = loadOv();
+    const keys = Object.keys(o).filter(k => Array.isArray(o[k]) && o[k].length);
+    keys.sort((a, b) => o[b][o[b].length - 1].set_t - o[a][o[a].length - 1].set_t);
+    el("pf-sltp-count").textContent = String(keys.length);
+    el("pf-sltp-undo").disabled = !keys.length;
+    el("pf-sltp-clear").disabled = !keys.length;
+    if (!keys.length) { box.innerHTML = '<div class="pf-empty">No hay cambios de SL / TP guardados.</div>'; return; }
+    box.innerHTML = keys.map(k => {
+      const list = o[k], m = list[list.length - 1];
+      const desc = m.restore ? "Restaurado a la estrategia" :
+        "SL " + (m.slEdited ? fmtPrice(m.sl) : "de la estrategia") + " · TP " + (m.tpEdited ? fmtPrice(m.tp) : "de la estrategia");
+      return '<div class="manual-row"><span class="manual-info"><b>' + m.sym + " · " + m.tf + " · " + (ACC_ES[m.acc] || m.acc) +
+        '</b><small>Entrada ' + I.fmtDateTimeAST.format(new Date(m.entry_t)) + " · cambio " + I.fmtDateTimeAST.format(new Date(m.set_t)) +
+        " AST</small><small>" + desc + '</small></span><button class="pf-btn sltp-remove-btn" data-key="' + k +
+        '" type="button">Quitar</button></div>';
+    }).join("");
+  }
+
+  async function changeOvSettings(action, key) {
+    const o = loadOv();
+    const keys = Object.keys(o).filter(k => Array.isArray(o[k]) && o[k].length);
+    if (!keys.length) return;
+    let title = "Deshacer cambio de SL / TP";
+    let text = "¿Quitar todos los cambios de SL / TP de esta posición? Volverá a usar la estrategia.";
+    let target = key;
+    if (action === "undo") {
+      target = keys.slice().sort((a, b) => o[b][o[b].length - 1].set_t - o[a][o[a].length - 1].set_t)[0];
+      text = "¿Deshacer el último cambio de SL / TP guardado?";
+    } else if (action === "clear") {
+      title = "Borrar cambios de SL / TP";
+      text = "¿Borrar todos los cambios de SL / TP guardados en este dispositivo?";
+    }
+    if (!(await confirmDialog(title, text, action === "clear" ? "Borrar todo" : "Deshacer"))) return;
+    const fresh = loadOv();
+    if (action === "clear") {
+      saveOv({});
+    } else if (fresh[target]) {
+      if (action === "undo") {
+        fresh[target].pop();
+        if (!fresh[target].length) delete fresh[target];
+      } else delete fresh[target];
+      saveOv(fresh);
+    }
+    rerenderEverywhere();
   }
 
   function bind() {
@@ -502,6 +847,19 @@
       if (b) undoManual(Number(b.dataset.idx));
     });
     document.addEventListener("click", (e) => {
+      const b = e.target.closest(".edit-sltp-btn");
+      if (b) openEdit(b.dataset.coin);
+    });
+    el("pf-sltp-undo").addEventListener("click", () => changeOvSettings("undo"));
+    el("pf-sltp-clear").addEventListener("click", () => changeOvSettings("clear"));
+    el("pf-sltp-list").addEventListener("click", (e) => {
+      const b = e.target.closest(".sltp-remove-btn");
+      if (b) changeOvSettings("remove", b.dataset.key);
+    });
+    window.addEventListener("storage", (e) => {
+      if (e.key === SLTP_KEY || e.key === MANUAL_KEY) { if (state.view === "portfolio") renderAll(); }
+    });
+    document.addEventListener("click", (e) => {
       const b = e.target.closest(".detail-close-btn");
       if (b) manualClose(b.dataset.coin);
     });
@@ -510,7 +868,7 @@
   window.__RP_PORTFOLIO_REFRESH__ = refreshPortfolio;
   window.__RP_PORTFOLIO_TICK__ = () => { if (state.view === "portfolio" && !pf.loading) renderAll(); };
   window.__RP_PORTFOLIO__ = { pf, showPortfolio, openCoin, view };
-  window.__RP_SHARED_API__ = { ensureShared, getShared, view, manualClose };
+  window.__RP_SHARED_API__ = { ensureShared, getShared, view, manualClose, openEdit, levelsHtml, fmtPrice, levelStats, updateEditPreview: () => { if (editCtx) updateEditPreview(); } };
 
   document.addEventListener("DOMContentLoaded", () => {
     bind();
