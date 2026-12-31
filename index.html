@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#08090D" />
+  <title>Red Pill · Bot Autónomo BTC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F121B' stroke='%23D4AF37' stroke-width='2'/%3E%3Crect x='7' y='11' width='18' height='10' rx='5' transform='rotate(-28 16 16)' fill='%23EF4444'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-row">
+        <div class="brand-left">
+          <div class="brand-emblem" aria-hidden="true">
+            <span class="pill-dot"></span>
+          </div>
+          <div>
+            <h1 class="brand-title">RED PILL</h1>
+            <p class="brand-sub">Bot Autónomo · BTC / USDT</p>
+          </div>
+        </div>
+        <div class="paper-badge" title="Simulación determinística con $100 virtuales">
+          <span class="live-pulse"></span>
+          <span>Modo papel · sin dinero real</span>
+        </div>
+      </div>
+
+      <!-- Live Price Ticker Strip -->
+      <div class="ticker-strip">
+        <div class="ticker-price-block">
+          <span class="ticker-label">BTCUSDT</span>
+          <span id="live-price" class="ticker-price mono">$--,---.--</span>
+          <span id="live-change" class="ticker-change mono">--%</span>
+        </div>
+        <div class="ticker-meta">
+          <div class="meta-item">
+            <span class="meta-k">Próxima vela</span>
+            <span id="next-bar-countdown" class="meta-v mono">--:--</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-k">Hora AST</span>
+            <span id="last-sync" class="meta-v mono">--:--</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Selectors: Timeframe & Account -->
+    <section class="controls-panel" aria-label="Configuración del bot">
+      <div class="control-group">
+        <span class="control-label">Temporalidad</span>
+        <div id="tf-selector" class="segmented" role="tablist">
+          <button class="seg-btn active" data-tf="15m" role="tab" aria-selected="true">15m</button>
+          <button class="seg-btn" data-tf="1h" role="tab" aria-selected="false">1h</button>
+          <button class="seg-btn" data-tf="1D" role="tab" aria-selected="false">1D</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span class="control-label">Cuenta y comisión</span>
+        <div id="acc-selector" class="segmented segmented-3" role="tablist">
+          <button class="seg-btn active" data-acc="MEXC_0" role="tab" aria-selected="true">
+            <span>MEXC 0%</span>
+            <small>Spot</small>
+          </button>
+          <button class="seg-btn" data-acc="Binance_0.1" role="tab" aria-selected="false">
+            <span>Binance 0.1%</span>
+            <small>Spot</small>
+          </button>
+          <button class="seg-btn" data-acc="Futures_0.05" role="tab" aria-selected="false">
+            <span>Futuros 0.05%</span>
+            <small>1x L+S</small>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status Banner / Error -->
+    <div id="status-banner" class="status-banner hidden" role="status"></div>
+
+    <!-- Main Candlestick Chart Card -->
+    <section class="card chart-card">
+      <div class="card-header chart-header">
+        <div>
+          <h2 class="card-title">Gráfico en vivo · <span id="chart-tf-label" class="gold-text">15m</span></h2>
+          <p class="card-sub">Red Pill (L=14 · ATR · Confirmado) · Hora Santo Domingo</p>
+        </div>
+        <div class="chart-toggles">
+          <button id="toggle-lines" class="chip-toggle active" type="button">Líneas</button>
+          <button id="toggle-signals" class="chip-toggle active" type="button">Señales B</button>
+          <button id="toggle-trades" class="chip-toggle active" type="button">Trades</button>
+        </div>
+      </div>
+      <div id="main-chart" class="chart-box">
+        <div id="chart-loader" class="chart-loader">
+          <div class="spinner"></div>
+          <span>Cargando velas de Binance…</span>
+        </div>
+      </div>
+      <div class="chart-legend">
+        <span><i class="dot dot-bull"></i> Ruptura alcista (B)</span>
+        <span><i class="dot dot-bear"></i> Ruptura bajista (B)</span>
+        <span><i class="dot dot-gold"></i> Entrada / Salida Bot</span>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="main-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="live" role="tab" aria-selected="true">En Vivo</button>
+      <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">Historial</button>
+      <button class="tab-btn" data-tab="strategy" role="tab" aria-selected="false">Estrategia</button>
+    </nav>
+
+    <!-- TAB 1: EN VIVO -->
+    <main id="tab-live" class="tab-panel active">
+      <!-- KPI Grid -->
+      <section class="kpi-grid">
+        <article class="kpi-card kpi-highlight">
+          <span class="kpi-label">Balance Actual</span>
+          <div id="live-balance" class="kpi-value mono">$100.00</div>
+          <div id="live-pnl" class="kpi-sub mono">+$0.00 (0.00%)</div>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Win Rate / Ops</span>
+          <div id="live-winrate" class="kpi-value mono">--%</div>
+          <div id="live-trades-count" class="kpi-sub mono">0 cerradas</div>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Max Drawdown</span>
+          <div id="live-dd" class="kpi-value mono">0.0%</div>
+          <div class="kpi-sub">Desde $100 iniciales</div>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Velas Operadas</span>
+          <div id="live-bars-count" class="kpi-value mono">0</div>
+          <div class="kpi-sub">Inicio 31 dic 00:00 AST</div>
+        </article>
+      </section>
+
+      <!-- Open Position Card -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Posición Abierta</h3>
+            <p id="live-strategy-tag" class="card-sub">--</p>
+          </div>
+          <span id="pos-status-pill" class="status-pill pill-flat">EN ESPERA</span>
+        </div>
+        <div id="open-position-body" class="pos-body">
+          <!-- Populated by app.js -->
+        </div>
+      </section>
+
+      <!-- Live Equity Curve -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Curva de Capital (En Vivo)</h3>
+            <p class="card-sub">Repetición determinística desde 31 dic 2026 00:00 AST</p>
+          </div>
+          <span class="gold-pill mono">$100 base</span>
+        </div>
+        <div id="live-equity-chart" class="equity-chart-box"></div>
+      </section>
+
+      <!-- Daily / Weekly P&L Summary -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Resumen P&amp;L por Día y Semana</h3>
+            <p class="card-sub">Operaciones cerradas agrupadas en hora Santo Domingo</p>
+          </div>
+        </div>
+        <div id="pnl-period-summary" class="period-summary"></div>
+      </section>
+
+      <!-- Live Trades History -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Operaciones del Bot</h3>
+            <p class="card-sub">Ejecución al open de la siguiente vela cerrada</p>
+          </div>
+          <span id="live-trades-badge" class="muted-pill mono">0 ops</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Entrada / Salida</th>
+                <th>Lado</th>
+                <th class="num">Precios</th>
+                <th>Motivo</th>
+                <th class="num">P&amp;L</th>
+              </tr>
+            </thead>
+            <tbody id="live-trades-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Recent Red Pill Signals -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Últimas Señales Red Pill</h3>
+            <p class="card-sub">Detectadas automáticamente en velas cerradas</p>
+          </div>
+        </div>
+        <div id="recent-signals-list" class="signals-list"></div>
+      </section>
+    </main>
+
+    <!-- TAB 2: HISTORIAL -->
+    <main id="tab-history" class="tab-panel">
+      <!-- Last 30 Days Summary -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Últimos 30 Días</h3>
+            <p class="card-sub">Backtest con la misma estrategia desde $100</p>
+          </div>
+          <span id="h30-bh-pill" class="muted-pill mono">BTC B&amp;H: --</span>
+        </div>
+        <div class="kpi-grid kpi-grid-compact">
+          <div class="mini-kpi">
+            <span>Balance Final</span>
+            <strong id="h30-final" class="mono">$--</strong>
+          </div>
+          <div class="mini-kpi">
+            <span>P&amp;L 30d</span>
+            <strong id="h30-pnl" class="mono">--</strong>
+          </div>
+          <div class="mini-kpi">
+            <span>Win Rate</span>
+            <strong id="h30-win" class="mono">--%</strong>
+          </div>
+          <div class="mini-kpi">
+            <span>Max DD</span>
+            <strong id="h30-dd" class="mono">--%</strong>
+          </div>
+        </div>
+        <div id="h30-equity-chart" class="equity-chart-box"></div>
+      </section>
+
+      <!-- Monthly Backtest Table -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Rendimiento Mensual</h3>
+            <p class="card-sub">Cada mes inicia desde $100 frescos (UTC)</p>
+          </div>
+          <span id="monthly-avg-pill" class="gold-pill mono">Prom: --</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mes</th>
+                <th class="num">Ops</th>
+                <th class="num">Win%</th>
+                <th class="num">Final</th>
+                <th class="num">P&amp;L</th>
+                <th class="num">DD%</th>
+                <th class="num">BTC</th>
+              </tr>
+            </thead>
+            <tbody id="monthly-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 3: ESTRATEGIA -->
+    <main id="tab-strategy" class="tab-panel">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Reglas Activas</h3>
+            <p id="strat-title-sub" class="card-sub">--</p>
+          </div>
+          <span id="strat-timing-pill" class="gold-pill">--</span>
+        </div>
+        <div class="strat-meta-grid">
+          <div class="mini-kpi">
+            <span>Dirección</span>
+            <strong id="strat-dir">--</strong>
+          </div>
+          <div class="mini-kpi">
+            <span>Comisión / lado</span>
+            <strong id="strat-fee" class="mono">--</strong>
+          </div>
+          <div class="mini-kpi">
+            <span>Tamaño posición</span>
+            <strong id="strat-size" class="mono">--</strong>
+          </div>
+          <div class="mini-kpi">
+            <span>Indicador</span>
+            <strong>L=14 · ATR ×1</strong>
+          </div>
+        </div>
+        <ul id="strat-rules-list" class="rules-list"></ul>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Comparativa de Cuentas (<span id="comp-tf-label">15m</span>)</h3>
+            <p class="card-sub">Estado en vivo vs últimos 30 días</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Cuenta</th>
+                <th class="num">En Vivo</th>
+                <th class="num">30 Días</th>
+                <th class="num">Ops 30d</th>
+              </tr>
+            </thead>
+            <tbody id="comp-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- Disabled Exchange Connection Section -->
+    <section class="card exchange-card" aria-disabled="true">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Conectar exchange <span class="coming-tag">(próximamente)</span></h3>
+          <p class="card-sub">Operación real desactivada · Modo papel sin claves ni órdenes reales</p>
+        </div>
+      </div>
+      <div class="exchange-buttons">
+        <button class="ex-btn" disabled type="button">
+          <span class="ex-dot"></span>Binance
+        </button>
+        <button class="ex-btn" disabled type="button">
+          <span class="ex-dot"></span>Bybit
+        </button>
+        <button class="ex-btn" disabled type="button">
+          <span class="ex-dot"></span>MEXC
+        </button>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <p>Red Pill Paper Bot · Datos públicos de Binance · Sin asesoría financiera</p>
+      <p class="mono">Inicio determinístico: 2026-12-31 00:00 America/Santo_Domingo</p>
+    </footer>
+  </div>
+
+  <script src="./strategies.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
