@@ -1,10 +1,13 @@
 // Shared paper account for 12 coins (one $100 account per timeframe x account combo).
 // Replays all coins' closed bars together in chronological order. Same per-coin rules as engine.js
 // (signals on closed bars, fills at next open, stop before target, etc.).
-// Sizing: when a coin opens, notional = shared equity at that open / 12 * strategy size fraction,
-// capped by available cash (realized balance minus notionals locked in open positions).
+// Sizing: every new trade uses 25% of shared equity at that open, for every strategy (Futuros stays 1x).
+// Maximum 4 open positions per account. If free cash (realized balance minus notionals locked in open
+// positions) is less than the trade size, use the free cash when it is at least $5; otherwise skip.
 (function (root) {
-  const N_COINS = 12;
+  const SIZE_FRACTION = 0.25;
+  const MAX_OPEN = 4;
+  const MIN_REMAINING_CASH = 5;
   const autoTakeProfit = (root.RPEngine || (typeof require === "function" && typeof module !== "undefined" ? require("./engine.js") : null)).autoTakeProfit;
 
   function openPos(sym, s, px, a, notional, fee, p, i, t) {
@@ -81,7 +84,6 @@
     const p = strategy.engine_params;
     const fee = strategy.fee_per_side;
     const allowShort = strategy.allow_short;
-    const frac = strategy.position_size_pct / 100;
     const kind = p.kind || "opposite";
     const oppExit = p.opp_exit !== undefined ? p.opp_exit : true;
     const meme = kind === "meme";
@@ -153,11 +155,12 @@
         }
         if (c.pos === null && (s === 1 || allowShort)) {
           const eq = equityAtOpen(T);
-          let notional = eq / N_COINS * frac;
+          let notional = eq * SIZE_FRACTION;
           const avail = bal - locked();
-          if (notional > avail) notional = avail;
+          const openCount = C.reduce((n, x) => n + (x.pos ? 1 : 0), 0);
+          if (openCount >= MAX_OPEN) continue;
+          if (avail < notional) notional = avail >= MIN_REMAINING_CASH ? avail : 0;
           if (notional > 1e-9) c.pos = openPos(c.sym, s, o[i], atr[i - 1], notional, fee, p, i, T);
-          else c.skipped++;
         }
       }
     }

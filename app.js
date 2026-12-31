@@ -781,7 +781,7 @@
           </div>
           <div class="mini-kpi">
             <span>Tamaño</span>
-            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? "1/12" + (strat.position_size_pct < 100 ? " × " + strat.position_size_pct + "%" : "") + " de la cuenta" : strat.position_size_pct + "%"})</strong>
+            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? "25% de la cuenta · máx. 4 a la vez" : strat.position_size_pct + "%"})</strong>
           </div>
           <div class="mini-kpi">
             <span>Apertura (AST)</span>
@@ -964,7 +964,7 @@
     document.getElementById("strat-timing-pill").textContent = strat.entry_timing === "realtime" ? "Tiempo Real" : "Confirmada (B)";
     document.getElementById("strat-dir").textContent = strat.direction;
     document.getElementById("strat-fee").textContent = (strat.fee_per_side * 100).toFixed(2) + "%";
-    document.getElementById("strat-size").textContent = strat.position_size_pct.toFixed(0) + "%";
+    document.getElementById("strat-size").textContent = "25%";
     document.getElementById("strat-rules-list").innerHTML = strat.rules_es.map(r => `<li>${r}</li>`).join("");
 
     // Comparison of all 3 accounts on current timeframe

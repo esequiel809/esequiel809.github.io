@@ -133,7 +133,7 @@
         <div class="card-header pf-panel-head">
           <div>
             <h3 class="card-title">Posiciones abiertas · todas las monedas</h3>
-            <p class="card-sub">Cuenta compartida de $100 · precio actual en vivo</p>
+            <p class="card-sub">Cuenta compartida de $100 · cada operación usa 25% de la cuenta · máximo 4 a la vez · precio actual en vivo</p>
           </div>
           <span id="pf-open-total" class="muted-pill mono">0</span>
         </div>
@@ -162,6 +162,16 @@
       </section>
 
       <section id="pf-panel-settings" class="pf-panel hidden">
+        <section class="card" style="margin-bottom:12px">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Ajustes · tamaño de las operaciones</h3>
+              <p class="card-sub">Igual para todas las temporalidades y cuentas (MEXC, Binance y Futuros 1x)</p>
+            </div>
+          </div>
+          <p id="pf-size-setting" style="font-weight:700;color:var(--gold-bright)">Tamaño por operación: 25% de la cuenta (~$25)</p>
+          <p class="pf-note">Cada operación nueva usa 25% del balance total actual de la cuenta compartida, con un máximo de 4 operaciones abiertas a la vez. Si queda menos dinero libre, usa ese dinero siempre que sea al menos $5; si ya hay 4 operaciones abiertas o quedan menos de $5, ignora la señal.</p>
+        </section>
         <section class="card">
           <div class="card-header">
             <div>
@@ -348,7 +358,7 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">Últimos 30 Días</h3>
-            <p class="card-sub">Backtest con la misma estrategia desde $100</p>
+            <p class="card-sub">Backtest individual de esta moneda desde $100, con el tamaño anterior (100% del balance; 10% en Binance 15m)</p>
           </div>
           <span id="h30-bh-pill" class="muted-pill mono">BTC B&amp;H: --</span>
         </div>
@@ -422,13 +432,15 @@
           </div>
           <div class="mini-kpi">
             <span>Tamaño posición</span>
-            <strong id="strat-size" class="mono">--</strong>
+            <strong id="strat-size" class="mono">25%</strong>
           </div>
           <div class="mini-kpi">
             <span>Indicador</span>
             <strong>L=14 · ATR ×1</strong>
           </div>
         </div>
+        <p id="strat-size-setting" style="font-weight:700;color:var(--gold-bright)">Tamaño por operación: 25% de la cuenta (~$25)</p>
+        <p class="pf-note" style="margin-bottom:12px">Cada operación nueva usa 25% del balance total actual de la cuenta compartida, con un máximo de 4 operaciones abiertas a la vez. Si queda menos dinero libre, usa ese dinero siempre que sea al menos $5; si ya hay 4 operaciones abiertas o quedan menos de $5, ignora la señal.</p>
         <ul id="strat-rules-list" class="rules-list"></ul>
       </section>
 
@@ -436,7 +448,7 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">Comparativa de Cuentas (<span id="comp-tf-label">15m</span>)</h3>
-            <p class="card-sub">Estado en vivo vs últimos 30 días</p>
+            <p class="card-sub">Simulación individual de esta moneda, separada de la cuenta compartida: en vivo vs últimos 30 días, con el tamaño anterior (100% del balance; 10% en Binance 15m)</p>
           </div>
         </div>
         <div class="table-wrap">
@@ -496,10 +508,10 @@
     </div>
   </div>
 
-  <script src="./strategies.js?v=20261231-tp"></script>
+  <script src="./strategies.js?v=20261231-size25"></script>
   <script src="./engine.js?v=20261231-tp"></script>
-  <script src="./app.js?v=20261231-tp"></script>
-  <script src="./shared.js?v=20261231-tp"></script>
+  <script src="./app.js?v=20261231-size25"></script>
+  <script src="./shared.js?v=20261231-size25"></script>
   <script src="./portfolio.js?v=20261231-tp"></script>
 </body>
 </html>

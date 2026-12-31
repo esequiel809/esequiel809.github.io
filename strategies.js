@@ -15,7 +15,7 @@
       engine_params: { kind: "tpsl", opp_exit: false, time_bars: 32, sl: 2, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre sobre línea de tendencia)",
-        "Solo compra (spot), 100% del balance por operación, 0% comisión",
+        "Solo compra (spot), cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0% comisión",
         "Stop Loss inicial: 2 × ATR(14) debajo de la entrada",
         "Cierre por tiempo: 32 velas (8 horas) si sigue abierta",
         "Ignora señales opuestas mientras hay posición abierta",
@@ -36,7 +36,7 @@
       engine_params: { kind: "meme", max_bars: 24, stale_bars: 2 },
       rules_es: [
         "Señal confirmada (etiqueta B confirmada 14 velas después)",
-        "Solo compra (spot), 10% del balance por operación, 0.1% comisión/lado",
+        "Solo compra (spot), cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0.1% comisión/lado",
         "Reglas Memecoin: Stop -8%, Breakeven en +10%",
         "Venta parcial de 50% en +15% y trailing stop del 8% desde el pico",
         "Cierre sin avance tras 2 velas (30 min) si no está en ganancia; máximo 24 velas (6 h)",
@@ -58,7 +58,7 @@
       engine_params: { kind: "tpsl", opp_exit: false, time_bars: 96, sl: 2, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre vs línea de tendencia)",
-        "Futuros 1x Long y Short, 100% del balance, 0.05% comisión/lado",
+        "Futuros 1x Long y Short, cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0.05% comisión/lado",
         "Stop Loss inicial: 2 × ATR(14) desde la entrada",
         "Cierre por tiempo: 96 velas (24 horas) si sigue abierta",
         "Ignora señales opuestas mientras hay posición abierta",
@@ -81,7 +81,7 @@
       engine_params: { kind: "tpsl", opp_exit: true, time_bars: 168, sl: 3, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre sobre línea de tendencia)",
-        "Solo compra (spot), 100% del balance, 0% comisión",
+        "Solo compra (spot), cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0% comisión",
         "Stop Loss inicial: 3 × ATR(14) debajo de la entrada",
         "Cierra en señal opuesta o por tiempo a las 168 velas (7 días)",
         "Take Profit automático: 1.5 × la distancia del Stop Loss inicial (4.5 × ATR(14) al entrar); se puede editar"
@@ -101,7 +101,7 @@
       engine_params: { kind: "opposite", opp_exit: true, time_bars: 168 },
       rules_es: [
         "Señal confirmada (etiqueta B confirmada 14 velas después)",
-        "Solo compra (spot), 100% del balance, 0.1% comisión/lado",
+        "Solo compra (spot), cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0.1% comisión/lado",
         "Sin stop fijo: sale en señal opuesta o por tiempo a las 168 velas (7 días)",
         "Take Profit automático: 2 × ATR(14) al entrar (no hay stop fijo); se puede editar"
       ]
@@ -120,7 +120,7 @@
       engine_params: { kind: "tpsl", opp_exit: true, time_bars: 168, sl: 3, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre vs línea de tendencia)",
-        "Futuros 1x Long y Short, 100% del balance, 0.05% comisión/lado",
+        "Futuros 1x Long y Short, cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0.05% comisión/lado",
         "Stop Loss inicial: 3 × ATR(14) desde la entrada",
         "Cierra y revierte en señal opuesta; cierre por tiempo a 168 velas (7 días)",
         "Take Profit automático: 1.5 × la distancia del Stop Loss inicial (4.5 × ATR(14) al entrar); se puede editar"
@@ -142,7 +142,7 @@
       engine_params: { kind: "be", opp_exit: true, time_bars: null, sl: 1, be_trig: 0.5, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre sobre línea de tendencia)",
-        "Solo compra (spot), 100% del balance, 0% comisión",
+        "Solo compra (spot), cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0% comisión",
         "Stop Loss inicial: 1 × ATR(14); sube a Breakeven al avanzar +0.5 × ATR",
         "Cierra en señal opuesta; sin límite de tiempo",
         "Take Profit automático: 1.5 × la distancia del Stop Loss inicial (1.5 × ATR(14) al entrar); se puede editar"
@@ -162,7 +162,7 @@
       engine_params: { kind: "be", opp_exit: true, time_bars: null, sl: 1, be_trig: 0.5, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre sobre línea de tendencia)",
-        "Solo compra (spot), 100% del balance, 0.1% comisión/lado",
+        "Solo compra (spot), cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0.1% comisión/lado",
         "Stop Loss inicial: 1 × ATR(14); sube a Breakeven al avanzar +0.5 × ATR",
         "Cierra en señal opuesta; sin límite de tiempo",
         "Take Profit automático: 1.5 × la distancia del Stop Loss inicial (1.5 × ATR(14) al entrar); se puede editar"
@@ -182,7 +182,7 @@
       engine_params: { kind: "tpsl", opp_exit: true, time_bars: null, sl: 1, tp: null },
       rules_es: [
         "Señal en tiempo real (cruce de cierre vs línea de tendencia)",
-        "Futuros 1x Long y Short, 100% del balance, 0.05% comisión/lado",
+        "Futuros 1x Long y Short, cada operación usa 25% de la cuenta, máximo 4 operaciones abiertas a la vez, 0.05% comisión/lado",
         "Stop Loss inicial: 1 × ATR(14) desde la entrada",
         "Cierra y revierte en señal opuesta; sin límite de tiempo",
         "Take Profit automático: 1.5 × la distancia del Stop Loss inicial (1.5 × ATR(14) al entrar); se puede editar"
