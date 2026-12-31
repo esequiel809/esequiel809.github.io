@@ -33,7 +33,11 @@
     end_of_test: "Cierre período"
   };
 
+  const COINS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX"];
+
   const state = {
+    symbol: "BTC",
+    view: "portfolio",
     tf: "15m",
     acc: "MEXC_0",
     tab: "live",
@@ -129,17 +133,58 @@
   }
 
   // Fetch all klines from histStart to now in parallel batches of 4
-  async function loadTimeframeData(tf, force = false) {
+  const inflight = {};
+  function loadTimeframeData(tf, force = false, symbol = state.symbol) {
+    const key = symbol + "|" + tf;
+    if (inflight[key]) return inflight[key];
+    const pr = loadTimeframeDataInner(tf, force, symbol).finally(() => { delete inflight[key]; });
+    inflight[key] = pr;
+    return pr;
+  }
+
+  // Persistent cache of closed bars (localStorage) so reloads on iPhone are fast.
+  function readStoredBars(symbol, tf) {
+    try {
+      const raw = localStorage.getItem("rp_kl_v1_" + symbol + "_" + tf);
+      if (!raw) return null;
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || arr.length < 50) return null;
+      const cfg = TF_CFG[tf];
+      if (arr[0][0] > cfg.histStart + cfg.ms) return null;
+      return arr.map(r => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], volume: r[5] }));
+    } catch (_) { return null; }
+  }
+  function writeStoredBars(symbol, tf, closedBars) {
+    try {
+      const rows = closedBars.map(b => [b.time, b.open, b.high, b.low, b.close, b.volume]);
+      localStorage.setItem("rp_kl_v1_" + symbol + "_" + tf, JSON.stringify(rows));
+    } catch (_) {
+      try {
+        Object.keys(localStorage).filter(k => k.startsWith("rp_kl_v1_")).forEach(k => localStorage.removeItem(k));
+      } catch (_) {}
+    }
+  }
+
+  async function loadTimeframeDataInner(tf, force, symbol) {
     const cfg = TF_CFG[tf];
-    const cached = state.cache[tf];
+    const key = symbol + "|" + tf;
+    const cached = state.cache[key];
     if (!force && cached && Date.now() - cached.fetchedAt < 30000) {
       return cached;
     }
 
     const now = Date.now();
     const chunkMs = 1000 * cfg.ms;
+    const pair = symbol + "USDT";
+    let base = [];
+    let fetchFrom = cfg.histStart;
+    const prev = cached ? cached.closedBars : readStoredBars(symbol, tf);
+    if (prev && prev.length) {
+      base = prev.slice(0, -1);
+      fetchFrom = prev[prev.length - 1].time;
+    }
     const ranges = [];
-    for (let s = cfg.histStart; s < now; s += chunkMs) {
+    for (let s = fetchFrom; s < now; s += chunkMs) {
       ranges.push([s, Math.min(now, s + chunkMs - 1)]);
     }
 
@@ -149,7 +194,7 @@
       const batch = ranges.slice(i, i + BATCH);
       const chunks = await Promise.all(
         batch.map(([s, e]) =>
-          fetchBinanceJson(`/api/v3/klines?symbol=BTCUSDT&interval=${cfg.iv}&startTime=${s}&endTime=${e}&limit=1000`)
+          fetchBinanceJson(`/api/v3/klines?symbol=${pair}&interval=${cfg.iv}&startTime=${s}&endTime=${e}&limit=1000`)
         )
       );
       for (const ch of chunks) {
@@ -158,6 +203,7 @@
     }
 
     const map = new Map();
+    for (const b of base) map.set(b.time, b);
     for (const r of allRows) {
       const t = Number(r[0]);
       map.set(t, {
@@ -183,18 +229,24 @@
     }
 
     const ind = ENGINE.computeIndicators(closedBars, 14, 1.0, true);
-    const entry = { closedBars, formingBar, ind, fetchedAt: Date.now() };
-    state.cache[tf] = entry;
+    const entry = { closedBars, formingBar, ind, fetchedAt: Date.now(), symbol };
+    state.cache[key] = entry;
+    writeStoredBars(symbol, tf, closedBars);
     return entry;
   }
 
   async function refreshTicker() {
     try {
-      const d = await fetchBinanceJson("/api/v3/ticker/24hr?symbol=BTCUSDT");
-      state.livePrice = parseFloat(d.lastPrice);
-      state.liveChangePct = parseFloat(d.priceChangePercent);
+      const syms = encodeURIComponent(JSON.stringify(COINS.map(c => c + "USDT")));
+      const arr = await fetchBinanceJson("/api/v3/ticker/24hr?symbols=" + syms);
+      state.tickers = {};
+      for (const d of arr) state.tickers[d.symbol.replace(/USDT$/, "")] = { price: parseFloat(d.lastPrice), changePct: parseFloat(d.priceChangePercent) };
+      const cur = state.tickers[state.symbol];
+      state.livePrice = cur ? cur.price : null;
+      state.liveChangePct = cur ? cur.changePct : null;
       renderTicker();
       updateLivePriceDependentUI();
+      if (window.__RP_PORTFOLIO_TICK__) window.__RP_PORTFOLIO_TICK__();
     } catch (_) {
       // keep last known price quietly
     }
@@ -229,7 +281,7 @@
     document.getElementById("next-bar-countdown").textContent = text;
 
     // Auto-refresh right after bar close (with 2s buffer for Binance settlement)
-    const cached = state.cache[state.tf];
+    const cached = state.cache[state.symbol + "|" + state.tf];
     if (cached && cached.closedBars.length > 0 && state.loadingTf === null) {
       const lastClosedOpen = cached.closedBars[cached.closedBars.length - 1].time;
       const nextCloseAt = lastClosedOpen + 2 * cfg.ms + 2500;
@@ -720,7 +772,7 @@
     pnl30El.className = "mono " + pnlClass(stats30.pnl);
     document.getElementById("h30-win").textContent = stats30.trades > 0 ? `${stats30.winPct.toFixed(1)}% (${stats30.trades})` : "0 ops";
     document.getElementById("h30-dd").textContent = stats30.maxDd.toFixed(1) + "%";
-    document.getElementById("h30-bh-pill").textContent = `BTC B&H: ${formatUSD(bh30)}`;
+    document.getElementById("h30-bh-pill").textContent = `${state.symbol} B&H: ${formatUSD(bh30)}`;
 
     // 30d equity chart
     ensureEquityChart("h30");
@@ -776,7 +828,7 @@
   }
 
   function updateLivePriceDependentUI() {
-    const data = state.cache[state.tf];
+    const data = state.cache[state.symbol + "|" + state.tf];
     if (!data) return;
     const vm = computeViewModels(data, state.tf, state.acc);
     if (data.formingBar && candleSeries && state.livePrice !== null) {
@@ -791,16 +843,30 @@
     renderLiveTab(data, vm);
   }
 
+  function updateSymbolLabels() {
+    const sym = state.symbol;
+    const tl = document.querySelector(".ticker-label");
+    if (tl) tl.textContent = sym + "USDT";
+    const bs = document.querySelector(".brand-sub");
+    if (bs) bs.textContent = "Bot Autónomo · " + sym + " / USDT";
+  }
+
   async function refreshCurrentView(force = false) {
+    if (state.view === "portfolio") {
+      if (window.__RP_PORTFOLIO_REFRESH__) window.__RP_PORTFOLIO_REFRESH__(force);
+      return;
+    }
     const tf = state.tf;
+    const sym = state.symbol;
     state.loadingTf = tf;
     const loader = document.getElementById("chart-loader");
-    if (!state.cache[tf]) loader.classList.remove("hidden");
+    if (!state.cache[sym + "|" + tf]) loader.classList.remove("hidden");
     showError("");
+    updateSymbolLabels();
 
     try {
-      const data = await loadTimeframeData(tf, force);
-      if (state.tf !== tf) return; // user switched mid-flight
+      const data = await loadTimeframeData(tf, force, sym);
+      if (state.tf !== tf || state.symbol !== sym) return; // user switched mid-flight
       const vm = computeViewModels(data, tf, state.acc);
       renderChart(data, vm);
       renderLiveTab(data, vm);
@@ -853,7 +919,7 @@
           p.classList.toggle("active", p.id === "tab-" + tab);
         });
         // Re-render chart markers & resize equity charts when switching tabs
-        const data = state.cache[state.tf];
+        const data = state.cache[state.symbol + "|" + state.tf];
         if (data) {
           const vm = computeViewModels(data, state.tf, state.acc);
           renderChart(data, vm);
@@ -880,7 +946,7 @@
       document.getElementById(id).addEventListener("click", (e) => {
         state[key] = !state[key];
         e.currentTarget.classList.toggle("active", state[key]);
-        const data = state.cache[state.tf];
+        const data = state.cache[state.symbol + "|" + state.tf];
         if (data) renderChart(data, computeViewModels(data, state.tf, state.acc));
       });
     }
@@ -888,6 +954,7 @@
 
   // Expose debug/verification hook
   window.__RP_STATE__ = state;
+  window.__RP_INTERNALS__ = { loadTimeframeData, computeViewModels, COINS, BOT_START_MS, TF_CFG, formatUSD, formatSignedUSD, formatSignedPct, pnlClass, fmtDateTimeAST, REASON_ES };
   window.__RP_REFRESH__ = refreshCurrentView;
 
   document.addEventListener("DOMContentLoaded", () => {
