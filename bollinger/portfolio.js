@@ -353,7 +353,7 @@
     const top = rows.slice(0, 15);
     el("pf-feed-count").textContent = rows.length + " cierres";
     if (!top.length) {
-      el("pf-feed").innerHTML = '<div class="pf-empty">Todavía no hay trades cerrados desde el inicio (2026-12-31 00:00 AST).</div>';
+      el("pf-feed").innerHTML = '<div class="pf-empty">Todavía no hay trades cerrados desde el inicio de la prueba (1 ene 2027, 10:00 a. m.).</div>';
       return;
     }
     el("pf-feed").innerHTML = top.map((tr) =>
@@ -417,7 +417,7 @@
     const wins = rows.filter(t => t.pnl > 0).length;
     el("pf-hist-summary").innerHTML = rows.length ? rows.length + " trades · " + wins + ' ganadas · P&L <span class="' + I.pnlClass(sum) + '">' + I.formatSignedUSD(sum) + "</span>" : "";
     if (!rows.length) {
-      el("pf-hist-list").innerHTML = '<div class="pf-empty">' + (all.length ? "No hay trades con este filtro." : "Todavía no hay trades cerrados desde el inicio (2026-12-31 00:00 AST).") + "</div>";
+      el("pf-hist-list").innerHTML = '<div class="pf-empty">' + (all.length ? "No hay trades con este filtro." : "Todavía no hay trades cerrados desde el inicio de la prueba (1 ene 2027, 10:00 a. m.).") + "</div>";
       return;
     }
     el("pf-hist-list").innerHTML = rows.map(t => {
