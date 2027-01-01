@@ -242,6 +242,7 @@
     const size = p.notional * (p.units / p.units0);
     return '<span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + side + "</span>" +
       '<span class="mono"> ' + I.formatUSD(size) + " @ " + fmtPrice(p.entry) + "</span>" +
+      '<span class="pf-stop mono">Riesgo ' + I.formatUSD(p.riskUsd || 5) + (p.levAtEntry ? " · " + p.levAtEntry.toFixed(2) + "x papel" : "") + "</span>" +
       '<span class="pf-stop mono">' + (p.trail && p.stop_reason !== "sl_manual" ? "Trailing " : "Stop ") + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</span>" +
       '<span class="pf-stop pf-tp mono">' + (has(p.tp) ? "TP " + fmtPrice(p.tp) + " · " + I.formatSignedUSD(window.BBShared.levelInfo(p, p.tp).usd) + " si toca" : (p.trail ? "Sin TP fijo · trailing" : "Sin TP fijo")) + "</span>" + badge(p) +
       '<span class="mono ' + I.pnlClass(c.unreal + c.openPartial) + '">' + I.formatSignedUSD(c.unreal + c.openPartial) + "</span>";
@@ -289,6 +290,14 @@
     const trades = v ? v.r.trades : 0;
     const wins = v ? v.r.wins : 0;
     el("pf-total-balance").textContent = I.formatUSD(total);
+    {
+      let bn = document.getElementById("pf-burned");
+      if (!bn) { bn = document.createElement("div"); bn.id = "pf-burned"; bn.style.cssText = "margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(239,68,68,.18);border:1px solid #EF4444;color:#FCA5A5;font-weight:800;text-align:center"; el("pf-total-balance").parentNode.appendChild(bn); }
+      const burned = !!(v && v.r && (v.r.burned || v.equity <= 0));
+      const low = !burned && v && v.equity < 5;
+      bn.style.display = burned || low ? "" : "none";
+      bn.textContent = burned ? "CUENTA QUEMADA · el bot dejó de abrir operaciones" : "Cuenta por debajo de $5 · no abre operaciones nuevas";
+    }
     const pe = el("pf-total-pnl");
     pe.textContent = I.formatSignedUSD(pnl) + " (" + I.formatSignedPct(pnl / start * 100) + ")";
     pe.className = "pf-total-pnl mono " + I.pnlClass(pnl);
@@ -374,6 +383,8 @@
         '<div class="op-pnl mono ' + I.pnlClass(upnl) + '">' + I.formatSignedUSD(upnl) + "<small>" + I.formatSignedPct(pct) + "</small></div></div>" +
         '<div class="op-grid">' +
           '<div><small>Tamaño</small><b class="mono">' + I.formatUSD(size) + "</b></div>" +
+          '<div><small>Riesgo si toca el stop inicial</small><b class="mono neg-text">' + I.formatUSD(p.riskUsd || 5) + "</b></div>" +
+          '<div><small>Apalancamiento en papel</small><b class="mono">' + (p.levAtEntry ? p.levAtEntry.toFixed(2) + "x" : "--") + "</b></div>" +
           '<div><small>Entrada</small><b class="mono">' + fmtPrice(p.entry) + "</b></div>" +
           '<div><small>Precio actual</small><b class="mono">' + fmtPrice(px) + "</b></div>" +
           '<div><small>Stop</small><b class="mono">' + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</b></div>" +
@@ -905,10 +916,10 @@
     const fut = replay(list, window.BB_STRATEGIES["15m"]["Futures_0.05"]);
     const cls = v => v >= 0 ? "pos-text" : "neg-text";
     grid.innerHTML =
-      '<div class="dec-item"><span>MEXC 0% · 48% por operación</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
+      '<div class="dec-item"><span>MEXC 0% · riesgo $5 por operación</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
       '<div class="dec-item"><span>Operaciones</span><b class="mono">' + mexc.trades + '</b><small>Win rate ' + mexc.winPct.toFixed(1) + '%</small></div>' +
       '<div class="dec-item"><span>Caída máxima</span><b class="mono">' + mexc.maxDd.toFixed(2) + '%</b><small>' + mexc.posCoins + ' de 12 monedas en ganancia</small></div>' +
-      '<div class="dec-item"><span>Futuros 0.05% · 25% por operación</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
+      '<div class="dec-item"><span>Futuros 0.05% · riesgo $5 por operación</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
     document.getElementById("dec-sub").textContent = "1 al 31 de diciembre de 2026 · cuenta compartida de $100, calculado por esta app";
     done = true;
     window.__BB_DEC_RESULT__ = { model: "shared", mexc: { final: mexc.final, trades: mexc.trades, winPct: mexc.winPct, maxDd: mexc.maxDd, posCoins: mexc.posCoins },

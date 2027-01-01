@@ -24,8 +24,9 @@
           "Si pasan 48 horas (192 velas) sin tocar el stop, cierra sola al cierre de esa vela.",
           "No tiene take profit fijo: la ganancia se asegura con el trailing stop que va subiendo.",
           "Conservador: en cada vela primero se revisa si tocó el stop (con el mínimo de la vela).",
-          "Modo agresivo: cada operación usa 48% de la cuenta compartida, máximo 4 abiertas a la vez (hasta 192% de la cuenta: apalancamiento 1.92x en papel).",
-          "Ojo: en MEXC Spot real no se puede usar apalancamiento; el 1.92x solo existe en esta prueba de papel."
+          "Riesgo por operación: $5 (si toca el stop). El tamaño = $5 ÷ distancia al stop inicial (3 × ATR), así que si toca el stop inicial se pierden unos $5.",
+          "Máximo 4 operaciones abiertas a la vez. El tamaño puede ser mayor que la cuenta (apalancamiento en papel); en MEXC Spot real no se puede.",
+          "Si la cuenta baja de $5 no abre operaciones nuevas; si llega a $0 o menos, la cuenta queda quemada."
         ]
       },
       "Futures_0.05": {
@@ -47,7 +48,9 @@
           "Stop Loss fijo: 3 × ATR(14) desde la entrada (no es trailing).",
           "Cierra (y da la vuelta) cuando aparece la señal contraria, en la apertura siguiente.",
           "Si pasan 40 horas (160 velas), cierra sola al cierre de esa vela.",
-          "Cada operación usa 25% de la cuenta compartida, máximo 4 abiertas a la vez (sin apalancamiento, 1x). Se queda en 25% porque con más tamaño su caída máxima pasa del 20% permitido."
+          "Riesgo por operación: $5 (si toca el stop). El tamaño = $5 ÷ distancia al stop fijo (3 × ATR), así que si toca el stop se pierden unos $5.",
+          "Máximo 4 operaciones abiertas a la vez. El tamaño puede ser mayor que la cuenta (apalancamiento en papel).",
+          "Si la cuenta baja de $5 no abre operaciones nuevas; si llega a $0 o menos, la cuenta queda quemada."
         ]
       }
     }

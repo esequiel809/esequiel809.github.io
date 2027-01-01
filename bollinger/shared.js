@@ -13,6 +13,7 @@
   const DEFAULT_SIZE = 0.25;
   const MAX_OPEN = 4;
   const MIN_REMAINING_CASH = 5;
+  const RISK_USD = 5; // riesgo fijo por operación: pérdida ≈ $5 si toca el stop inicial (antes de costos)
   const P = (root.BBEngine || require("./engine.js")).P;
 
   function retOf(dir, entry, exit, cost) {
@@ -30,7 +31,8 @@
       stop, initStop: stop, stop_reason: "stop", tp: null, tp1: null, partial: false, realized: 0,
       peak: px, atrEntry: a, trail: strat.exit === "trail",
       baseStop: stop, baseStopReason: "stop", baseTp: null,
-      userSl: false, userTp: false, edited: false, path: [{ t, stop }]
+      userSl: false, userTp: false, edited: false, path: [{ t, stop }],
+      riskUsd: notional * Math.abs(px - stop) / px, eqAtEntry: null, levAtEntry: null
     };
   }
 
@@ -82,6 +84,7 @@
     events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
     let bal = 100;
+    let burned = false;
     const curve = [];
     const contrib = [];
     const locked = () => C.reduce((a, c) => a + (c.pos ? c.pos.notional : 0), 0);
@@ -104,7 +107,7 @@
       c.paths.push({ dir: pos.dir, entry_t: pos.t, exit_t: T, entry: pos.entry, exit: px, path: pos.path, reason });
       c.trades.push({ sym: c.sym, dir: pos.dir, entry_i: pos.i, exit_i: i, entry_t: pos.t, exit_t: T,
         entry: pos.entry, exit: px, pnl, ret: pnl / pos.notional, reason, partial: false,
-        notional: pos.notional, balance: bal });
+        notional: pos.notional, balance: bal, riskUsd: pos.riskUsd, lev: pos.levAtEntry, eqAtEntry: pos.eqAtEntry });
     }
 
     function phaseOpen(T) {
@@ -120,14 +123,17 @@
         const s = c.pending; c.pending = 0;
         if (s !== 0 && c.pos === null && (s === 1 || allowShort)) {
           const eq = equityAtOpen(T);
-          let notional = eq * SIZE_FRACTION;
-          const avail = LEV * bal - locked();
           const openCount = C.reduce((n, x) => n + (x.pos ? 1 : 0), 0);
+          if (burned || eq <= 0) { burned = true; c.skipped++; continue; }
           if (openCount >= MAX_OPEN) { c.skipped++; continue; }
-          if (avail < notional) notional = avail >= MIN_REMAINING_CASH ? avail : 0;
-          if (notional > 1e-9) {
-            const aPrev = i > 0 ? atr[i - 1] : 0;
-            if (o[i] > 0) c.pos = openPos(c.sym, s, o[i], aPrev, notional, cost, strategy, i, T);
+          if (eq < RISK_USD) { c.skipped++; continue; }
+          const aPrev = i > 0 ? atr[i - 1] : 0;
+          const a = aPrev > 0 ? aPrev : o[i] * 0.005;
+          const stopDist = P.slMult * a / o[i]; // distancia al stop inicial, en fracción del precio
+          const notional = stopDist > 0 ? RISK_USD / stopDist : 0;
+          if (notional > 1e-9 && o[i] > 0) {
+            c.pos = openPos(c.sym, s, o[i], aPrev, notional, cost, strategy, i, T);
+            c.pos.eqAtEntry = eq; c.pos.levAtEntry = notional / eq;
           } else c.skipped++;
         }
       }
@@ -201,6 +207,7 @@
         if (c.pos) { const u = unreal(c.pos, c.lastClose); eq += u; x += u; }
         row.push(x);
       }
+      if (eq <= 0) burned = true;
       curve.push({ time: T, equity: eq });
       contrib.push(row);
     }
@@ -266,7 +273,7 @@
         skipped: c.skipped, lastClose: c.lastClose, start: c.start, paths: c.paths };
     }
     const equity = curve.length ? curve[curve.length - 1].equity : 100;
-    return { balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
+    return { burned: burned || equity <= 0, riskUsd: RISK_USD, balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
              winPct: trades ? wins / trades * 100 : 0, open, perCoin, allTrades: C.flatMap(c => c.trades) };
   }
 
@@ -280,7 +287,7 @@
   }
   function targetPrice(pos) { return pos && pos.tp !== null && pos.tp !== undefined ? pos.tp : null; }
 
-  const api = { DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN };
+  const api = { RISK_USD, DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN };
   root.BBShared = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
