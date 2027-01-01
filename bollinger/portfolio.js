@@ -243,6 +243,7 @@
     return '<span class="pf-side ' + (p.dir === 1 ? "long" : "short") + '">' + side + "</span>" +
       '<span class="mono"> ' + I.formatUSD(size) + " @ " + fmtPrice(p.entry) + "</span>" +
       '<span class="pf-stop mono">Riesgo ' + I.formatUSD(p.riskUsd || 5) + (p.levAtEntry ? " · " + p.levAtEntry.toFixed(2) + "x papel" : "") + "</span>" +
+      (function () { const x = lockInfo(p); return '<span class="pf-stop mono ' + (x.secured ? "pos-text" : "") + '">' + x.status + (x.locked !== null ? " · si toca stop " + I.formatSignedUSD(x.locked) : "") + "</span>"; })() +
       '<span class="pf-stop mono">' + (p.trail && p.stop_reason !== "sl_manual" ? "Trailing " : "Stop ") + (p.stop === null ? "--" : fmtPrice(p.stop)) + "</span>" +
       '<span class="pf-stop pf-tp mono">' + (has(p.tp) ? "TP " + fmtPrice(p.tp) + " · " + I.formatSignedUSD(window.BBShared.levelInfo(p, p.tp).usd) + " si toca" : (p.trail ? "Sin TP fijo · trailing" : "Sin TP fijo")) + "</span>" + badge(p) +
       '<span class="mono ' + I.pnlClass(c.unreal + c.openPartial) + '">' + I.formatSignedUSD(c.unreal + c.openPartial) + "</span>";
@@ -291,6 +292,10 @@
     const wins = v ? v.r.wins : 0;
     el("pf-total-balance").textContent = I.formatUSD(total);
     {
+      const txt = "Riesgo por operación: 5% de la cuenta (ahora $" + (Math.max(0, total) * 0.05).toFixed(2) + ")";
+      const a1 = document.getElementById("pf-size-setting"); if (a1) a1.textContent = txt;
+    }
+    {
       let bn = document.getElementById("pf-burned");
       if (!bn) { bn = document.createElement("div"); bn.id = "pf-burned"; bn.style.cssText = "margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(239,68,68,.18);border:1px solid #EF4444;color:#FCA5A5;font-weight:800;text-align:center"; el("pf-total-balance").parentNode.appendChild(bn); }
       const burned = !!(v && v.r && (v.r.burned || v.equity <= 0));
@@ -334,7 +339,7 @@
     }
     const pts = [{ time: Math.floor(I.BOT_START_MS / 1000) - 1, value: 100 }];
     for (const p of v.r.curve) pts.push({ time: Math.floor(p.time / 1000), value: Number(p.equity.toFixed(4)) });
-    if (pts.length === 1) pts.push({ time: Math.floor(Date.now() / 1000), value: 100 });
+    if (pts.length === 1) pts.push({ time: Math.max(Math.floor(Date.now() / 1000), pts[0].time + 1), value: 100 });
     const dedup = [];
     for (const p of pts) { if (dedup.length && dedup[dedup.length - 1].time === p.time) dedup[dedup.length - 1] = p; else dedup.push(p); }
     pf.eqSeries.setData(dedup);
@@ -383,7 +388,8 @@
         '<div class="op-pnl mono ' + I.pnlClass(upnl) + '">' + I.formatSignedUSD(upnl) + "<small>" + I.formatSignedPct(pct) + "</small></div></div>" +
         '<div class="op-grid">' +
           '<div><small>Tamaño</small><b class="mono">' + I.formatUSD(size) + "</b></div>" +
-          '<div><small>Riesgo si toca el stop inicial</small><b class="mono neg-text">' + I.formatUSD(p.riskUsd || 5) + "</b></div>" +
+          '<div><small>Riesgo si toca el stop inicial</small><b class="mono neg-text">' + I.formatUSD(p.riskUsd || 0) + "</b></div>" +
+          lockHtml(p) +
           '<div><small>Apalancamiento en papel</small><b class="mono">' + (p.levAtEntry ? p.levAtEntry.toFixed(2) + "x" : "--") + "</b></div>" +
           '<div><small>Entrada</small><b class="mono">' + fmtPrice(p.entry) + "</b></div>" +
           '<div><small>Precio actual</small><b class="mono">' + fmtPrice(px) + "</b></div>" +
@@ -512,6 +518,21 @@
       for (const m of o[k]) if (m.tf === tf && m.acc === acc) out.push(m);
     }
     return out.sort((a, b) => a.set_t - b.set_t);
+  }
+  // Estado de "asegurar ganancias": breakeven / ganancia asegurada y ganancia si el stop se toca ahora.
+  function lockInfo(p) {
+    const li = p.stop !== null && p.stop !== undefined ? window.BBShared.levelInfo(p, p.stop) : null;
+    const atStop = li ? li.net : null;
+    const locked = atStop === null ? null : atStop + (p.partialPnl || 0);
+    let status = "Stop inicial";
+    if (p.armed) status = (locked !== null && locked > 0.005) ? "Ganancia asegurada" : "Breakeven (no puede perder)";
+    if (p.lockPartial) status += " · mitad vendida en +2R";
+    return { status, locked, secured: !!p.armed };
+  }
+  function lockHtml(p) {
+    const x = lockInfo(p);
+    return '<div><small>Asegurar ganancias</small><b class="' + (x.secured ? "pos-text" : "") + '">' + x.status + "</b></div>" +
+      '<div><small>' + (x.locked !== null && x.locked >= 0 ? "Ganancia si toca el stop ahora" : "Resultado si toca el stop ahora") + '</small><b class="mono ' + (x.locked !== null && x.locked >= 0 ? "pos-text" : "neg-text") + '">' + (x.locked === null ? "--" : I.formatSignedUSD(x.locked)) + "</b></div>";
   }
   function has(v) { return v !== null && v !== undefined && isFinite(v); }
   function levelStats(p, price) {
@@ -916,10 +937,10 @@
     const fut = replay(list, window.BB_STRATEGIES["15m"]["Futures_0.05"]);
     const cls = v => v >= 0 ? "pos-text" : "neg-text";
     grid.innerHTML =
-      '<div class="dec-item"><span>MEXC 0% · riesgo $5 por operación</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
+      '<div class="dec-item"><span>MEXC 0% · riesgo 5% + asegurar ganancias</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
       '<div class="dec-item"><span>Operaciones</span><b class="mono">' + mexc.trades + '</b><small>Win rate ' + mexc.winPct.toFixed(1) + '%</small></div>' +
       '<div class="dec-item"><span>Caída máxima</span><b class="mono">' + mexc.maxDd.toFixed(2) + '%</b><small>' + mexc.posCoins + ' de 12 monedas en ganancia</small></div>' +
-      '<div class="dec-item"><span>Futuros 0.05% · riesgo $5 por operación</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
+      '<div class="dec-item"><span>Futuros 0.05% · riesgo 5% + asegurar ganancias</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
     document.getElementById("dec-sub").textContent = "1 al 31 de diciembre de 2026 · cuenta compartida de $100, calculado por esta app";
     done = true;
     window.__BB_DEC_RESULT__ = { model: "shared", mexc: { final: mexc.final, trades: mexc.trades, winPct: mexc.winPct, maxDd: mexc.maxDd, posCoins: mexc.posCoins },

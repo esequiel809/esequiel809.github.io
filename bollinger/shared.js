@@ -13,7 +13,8 @@
   const DEFAULT_SIZE = 0.25;
   const MAX_OPEN = 4;
   const MIN_REMAINING_CASH = 5;
-  const RISK_USD = 5; // riesgo fijo por operación: pérdida ≈ $5 si toca el stop inicial (antes de costos)
+  const RISK_PCT = 0.05; // riesgo por operación: 5% de la equity actual; pérdida ≈ 5% si toca el stop inicial (antes de costos)
+  const MIN_EQUITY_NEW = 5; // si la equity baja de $5 no abre operaciones nuevas
   const P = (root.BBEngine || require("./engine.js")).P;
 
   function retOf(dir, entry, exit, cost) {
@@ -32,8 +33,14 @@
       peak: px, atrEntry: a, trail: strat.exit === "trail",
       baseStop: stop, baseStopReason: "stop", baseTp: null,
       userSl: false, userTp: false, edited: false, path: [{ t, stop }],
-      riskUsd: notional * Math.abs(px - stop) / px, eqAtEntry: null, levAtEntry: null
+      riskUsd: notional * Math.abs(px - stop) / px, eqAtEntry: null, levAtEntry: null,
+      riskDist: Math.abs(px - stop), be: bePrice(s, px, cost), armed: false, lockPartial: false, partialPnl: 0, partialExit: null
     };
+  }
+
+  // precio de salida donde el resultado neto (con costos de entrada y salida) es 0
+  function bePrice(dir, entry, cost) {
+    return dir === 1 ? entry * (1 + cost) / (1 - cost) : entry * (1 - cost) / (1 + cost);
   }
 
   function closePnl(pos, px, cost) {
@@ -49,6 +56,10 @@
   function simulateShared(coins, strategy, startMs, manualCloses, barMs, overrides, opts) {
     opts = opts || {};
     const SIZE_FRACTION = strategy && strategy.size_fraction > 0 ? strategy.size_fraction : DEFAULT_SIZE;
+    const LOCK = opts.lock || (strategy && strategy.lock) || "none"; // none | be | partial | trail
+    const lockBE = LOCK !== "none";
+    const lockPartial = LOCK === "partial";
+    const lockTrail = LOCK === "trail";
     const LEV = Math.max(1, SIZE_FRACTION * MAX_OPEN); // exposición bruta máxima (1 = sin apalancamiento)
     if (opts.endMs) coins = coins.map(cn => { const ind = cn.ind; const n = lowerBound(ind.t, opts.endMs); if (n >= ind.n) return cn; const cut = {}; for (const k in ind) cut[k] = (ind[k] && ind[k].subarray && k !== "signals") ? ind[k].subarray(0, n) : ind[k]; cut.n = n; return { sym: cn.sym, ind: cut }; });
     const cost = strategy.cost;
@@ -100,14 +111,16 @@
       return eq;
     }
     function record(c, pos, px, i, T, reason) {
-      const pnl = closePnl(pos, px, cost);
-      bal += pnl;
-      c.realized += pnl;
+      const pnlPart = closePnl(pos, px, cost);
+      bal += pnlPart;
+      c.realized += pnlPart;
+      const pnl = pnlPart + (pos.partialPnl || 0);
       pos.path.push({ t: T, stop: pos.stop, exit: true });
       c.paths.push({ dir: pos.dir, entry_t: pos.t, exit_t: T, entry: pos.entry, exit: px, path: pos.path, reason });
       c.trades.push({ sym: c.sym, dir: pos.dir, entry_i: pos.i, exit_i: i, entry_t: pos.t, exit_t: T,
         entry: pos.entry, exit: px, pnl, ret: pnl / pos.notional, reason, partial: false,
-        notional: pos.notional, balance: bal, riskUsd: pos.riskUsd, lev: pos.levAtEntry, eqAtEntry: pos.eqAtEntry });
+        notional: pos.notional, notional0: pos.units0 * pos.entry, balance: bal, riskUsd: pos.riskUsd,
+        partial: !!pos.lockPartial, partialExit: pos.partialExit, partialPnl: pos.partialPnl || 0, lev: pos.levAtEntry, eqAtEntry: pos.eqAtEntry });
     }
 
     function phaseOpen(T) {
@@ -126,11 +139,11 @@
           const openCount = C.reduce((n, x) => n + (x.pos ? 1 : 0), 0);
           if (burned || eq <= 0) { burned = true; c.skipped++; continue; }
           if (openCount >= MAX_OPEN) { c.skipped++; continue; }
-          if (eq < RISK_USD) { c.skipped++; continue; }
+          if (eq < MIN_EQUITY_NEW) { c.skipped++; continue; }
           const aPrev = i > 0 ? atr[i - 1] : 0;
           const a = aPrev > 0 ? aPrev : o[i] * 0.005;
           const stopDist = P.slMult * a / o[i]; // distancia al stop inicial, en fracción del precio
-          const notional = stopDist > 0 ? RISK_USD / stopDist : 0;
+          const notional = stopDist > 0 ? (RISK_PCT * eq) / stopDist : 0;
           if (notional > 1e-9 && o[i] > 0) {
             c.pos = openPos(c.sym, s, o[i], aPrev, notional, cost, strategy, i, T);
             c.pos.eqAtEntry = eq; c.pos.levAtEntry = notional / eq;
@@ -157,6 +170,7 @@
             const stopOpen = (pos.userSl && pos.editBar === T && pos.editTime > T) ? pos.stop : op;
             const px = (stopOpen - pos.stop) * dr <= 0 ? stopOpen : pos.stop;
             const reason = pos.userSl && pos.stop_reason === "sl_manual" ? "sl_manual"
+              : (pos.stop_reason === "breakeven" || pos.stop_reason === "lock_trail") ? pos.stop_reason
               : (trail && (pos.stop - pos.initStop) * dr > 1e-12 ? "trailing_stop" : "stop");
             record(c, pos, px, i, T, reason);
             c.pos = null; exited = true;
@@ -168,6 +182,19 @@
             record(c, pos, px, i, T, "tp_manual");
             c.pos = null; exited = true;
           }
+          // 2b) Asegurar ganancias (b): al llegar a +2R vende la mitad al precio +2R (o a la apertura si abrió más allá)
+          if (!exited && lockPartial && !pos.lockPartial) {
+            const tgt = pos.entry + dr * 2 * pos.riskDist;
+            if ((favor - tgt) * dr >= 0) {
+              const px = (op - tgt) * dr >= 0 ? op : tgt;
+              const half = pos.notional / 2;
+              const pp = half * retOf(dr, pos.entry, px, cost);
+              bal += pp; c.realized += pp;
+              pos.partialPnl = (pos.partialPnl || 0) + pp;
+              pos.notional = half; pos.units = pos.units / 2;
+              pos.lockPartial = true; pos.partial = true; pos.partialExit = px;
+            }
+          }
           // 3) Trailing: se actualiza después de revisar el stop, con el máximo de esta vela
           if (!exited && trail) {
             if ((favor - pos.peak) * dr > 0) pos.peak = favor;
@@ -178,6 +205,24 @@
             else if (pos.userSl && pos.stop !== null && (ns - pos.stop) * dr > 0 && (pos.baseStop - pos.stop) * dr >= 0) {
               // el trailing de la estrategia ya superó el SL manual: lo sigue
               pos.stop = ns; pos.stop_reason = "trailing_stop"; pos.userSl = false;
+            }
+          }
+          // 3b) Asegurar ganancias: al llegar a +1R (con el máximo/mínimo de esta vela) el stop pasa a breakeven;
+          //     variante (c) en Futuros: además trailing 2 × ATR desde el mejor precio, nunca peor que breakeven.
+          if (!exited && c.pos && lockBE) {
+            if (lockTrail && !trail) {
+              if ((favor - pos.peak) * dr > 0) pos.peak = favor;
+            }
+            if (!pos.armed && (favor - (pos.entry + dr * pos.riskDist)) * dr >= 0) pos.armed = true;
+            if (pos.armed) {
+              let ns = pos.be, why = "breakeven";
+              if (lockTrail && !trail) {
+                const a = atr[i] > 0 ? atr[i] : cl[i] * 0.005;
+                const t2 = pos.peak - dr * 2 * a;
+                if ((t2 - ns) * dr > 0) { ns = t2; why = "lock_trail"; }
+              }
+              if (pos.baseStop === null || (ns - pos.baseStop) * dr > 0) { pos.baseStop = ns; pos.baseStopReason = why; }
+              if (!pos.userSl && (pos.stop === null || (ns - pos.stop) * dr > 0)) { pos.stop = ns; pos.stop_reason = why; }
             }
           }
           // 4) Tiempo máximo
@@ -273,7 +318,7 @@
         skipped: c.skipped, lastClose: c.lastClose, start: c.start, paths: c.paths };
     }
     const equity = curve.length ? curve[curve.length - 1].equity : 100;
-    return { burned: burned || equity <= 0, riskUsd: RISK_USD, balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
+    return { burned: burned || equity <= 0, riskPct: RISK_PCT, lock: LOCK, balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
              winPct: trades ? wins / trades * 100 : 0, open, perCoin, allTrades: C.flatMap(c => c.trades) };
   }
 
@@ -287,7 +332,7 @@
   }
   function targetPrice(pos) { return pos && pos.tp !== null && pos.tp !== undefined ? pos.tp : null; }
 
-  const api = { RISK_USD, DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN };
+  const api = { RISK_PCT, DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN };
   root.BBShared = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

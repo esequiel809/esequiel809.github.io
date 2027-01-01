@@ -6,7 +6,7 @@
   const ENGINE = window.BBEngine;
 
   // Fixed autonomous bot start: 2026-12-31 00:00 America/Santo_Domingo (UTC-4)
-  const BOT_START_MS = Date.UTC(2026, 11, 31, 4, 0, 0);
+  const BOT_START_MS = Date.UTC(2027, 0, 1, 14, 0, 0); // prueba en vivo desde 1 ene 2027 10:00 AST
   const TZ = "America/Santo_Domingo";
 
   const HOSTS = [
@@ -42,7 +42,7 @@
     symbol: "BTC",
     view: "portfolio",
     tf: "15m",
-    acc: "MEXC_0",
+    acc: "Futures_0.05",
     tab: "live",
     showLines: true,
     showSignals: true,
@@ -486,7 +486,8 @@
       if (p.stop !== null && p.stop !== undefined && isFinite(p.stop)) {
         const i = window.BBShared.levelInfo(p, p.stop);
         items.push({ kind: "sl", price: p.stop, color: "#EF4444",
-          text: "SL " + levelPrice(p.stop) + " · " + formatSignedUSD(i.usd) + " / " + formatSignedPct(i.pct) + (p.userSl && p.stop_reason === "sl_manual" ? " · editado" : "") });
+          text: "SL " + levelPrice(p.stop) + " · " + formatSignedUSD(i.usd) + " / " + formatSignedPct(i.pct) + (p.userSl && p.stop_reason === "sl_manual" ? " · editado" : (p.armed ? " · ganancia asegurada" : "")) });
+        if (p.armed && p.be) items.push({ kind: "be", price: p.be, color: "#F59E0B", text: "Breakeven " + levelPrice(p.be) });
       }
       if (p.tp !== null && p.tp !== undefined && isFinite(p.tp)) {
         const i = window.BBShared.levelInfo(p, p.tp);
@@ -779,7 +780,7 @@
           </div>
           <div class="mini-kpi">
             <span>Tamaño</span>
-            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? "riesgo $5 si toca el stop · máx. 4 a la vez" : strat.position_size_pct + "%"})</strong>
+            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? "riesgo 5% de la cuenta si toca el stop · máx. 4 a la vez" : strat.position_size_pct + "%"})</strong>
           </div>
           <div class="mini-kpi">
             <span>Apertura (AST)</span>
@@ -821,7 +822,7 @@
     document.getElementById("live-trades-badge").textContent = `${coinTrades.length} ops`;
     const tbody = document.getElementById("live-trades-tbody");
     if (coinTrades.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Aún no hay operaciones cerradas desde el 31 dic 2026 00:00 AST.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Aún no hay operaciones cerradas desde el 1 ene 2027 10:00 AST.</td></tr>`;
     } else {
       const rows = [...coinTrades].reverse().map(tr => `
         <tr>
@@ -956,9 +957,13 @@
     document.getElementById("strat-dir").textContent = strat.direction;
     document.getElementById("strat-fee").textContent = (strat.fee_per_side * 100).toFixed(2) + "% + 0.02% desliz.";
     {
-      document.getElementById("strat-size").textContent = "Riesgo $5";
+      document.getElementById("strat-size").textContent = "Riesgo 5%";
       const sEl = document.getElementById("strat-size-setting");
-      if (sEl) sEl.textContent = "Riesgo por operación: $5 (si toca el stop)";
+      if (sEl) {
+        let eq = null;
+        try { const pf = window.__BB_PORTFOLIO__ && window.__BB_PORTFOLIO__.pf.shared[state.tf + "|" + state.acc]; if (pf) eq = pf.equity; } catch (e) {}
+        sEl.textContent = "Riesgo por operación: 5% de la cuenta" + (eq !== null ? " (ahora $" + (eq * 0.05).toFixed(2) + ")" : "");
+      }
     }
     document.getElementById("strat-rules-list").innerHTML = strat.rules_es.map(r => `<li>${r}</li>`).join("");
     const rl = document.getElementById("strat-rules-list");

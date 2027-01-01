@@ -17,7 +17,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0A1F' stroke='%238B5CF6' stroke-width='2'/%3E%3Cpath d='M4 10 Q16 2 28 10' stroke='%2322D3EE' stroke-width='2' fill='none'/%3E%3Cpath d='M4 22 Q16 30 28 22' stroke='%2322D3EE' stroke-width='2' fill='none'/%3E%3Cpath d='M4 16 H28' stroke='%23A78BFA' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="./portfolio.css?v=20270101d" />
+  <link rel="stylesheet" href="./portfolio.css?v=20270101e" />
 </head>
 <body>
   <div class="app-shell">
@@ -79,11 +79,11 @@
       <div class="control-group">
         <span class="control-label">Cuenta y comisión</span>
         <div id="acc-selector" class="segmented segmented-2" role="tablist">
-          <button class="seg-btn active" data-acc="MEXC_0" role="tab" aria-selected="true">
+          <button class="seg-btn" data-acc="MEXC_0" role="tab" aria-selected="false">
             <span>MEXC 0%</span>
             <small>Spot</small>
           </button>
-          <button class="seg-btn" data-acc="Futures_0.05" role="tab" aria-selected="false">
+          <button class="seg-btn active" data-acc="Futures_0.05" role="tab" aria-selected="true">
             <span>Futuros 0.05%</span>
             <small>1x L+S · variante #2</small>
           </button>
@@ -99,7 +99,7 @@
             <p class="pf-eyebrow">Portafolio · papel</p>
             <h2 class="pf-title">12 criptos · <span id="pf-scope" class="accent-text">15m · MEXC 0%</span></h2>
           </div>
-          <span class="pf-start-pill mono">Inicio 31 dic 00:00 AST</span>
+          <span class="pf-start-pill mono">Prueba en vivo desde 1 ene 2027, 10:00 a. m. · $100</span>
         </div>
         <div class="pf-total-block">
           <span class="pf-k">Balance cuenta compartida <small>(inicio $100)</small></span>
@@ -128,7 +128,7 @@
           <span class="bb-pill mono" id="dec-pill">Dic 2026</span>
         </div>
         <div class="dec-grid" id="dec-grid"></div>
-        <p class="pf-note" id="dec-note">Mismo modelo que la cuenta en vivo: $100 compartidos entre las 12 monedas, riesgo de $5 por operación (si toca el stop inicial), máximo 4 abiertas, en MEXC y en Futuros.</p>
+        <p class="pf-note" id="dec-note">Mismo modelo que la cuenta en vivo: $100 compartidos entre las 12 monedas, riesgo de 5% de la cuenta por operación (si toca el stop inicial) y asegurar ganancias, máximo 4 abiertas, en MEXC y en Futuros. Esta prueba de diciembre es aparte de la prueba en vivo que empieza el 1 ene 2027 a las 10:00 a. m.</p>
       </section>
 
       <nav class="pf-tabs" role="tablist" aria-label="Secciones del portafolio">
@@ -147,7 +147,7 @@
         <div class="card-header pf-panel-head">
           <div>
             <h3 class="card-title">Posiciones abiertas · todas las monedas</h3>
-            <p class="card-sub">Cuenta compartida de $100 · riesgo de $5 por operación (si toca el stop) · máximo 4 a la vez · precio actual en vivo</p>
+            <p class="card-sub">Cuenta compartida de $100 · riesgo 5% de la cuenta por operación · asegurar ganancias · máximo 4 a la vez · precio actual en vivo</p>
           </div>
           <span id="pf-open-total" class="muted-pill mono">0</span>
         </div>
@@ -180,12 +180,12 @@
           <div class="card-header">
             <div>
               <h3 class="card-title">Ajustes · tamaño de las operaciones</h3>
-              <p class="card-sub">Riesgo fijo de $5 por operación · igual en MEXC 0% y Futuros</p>
+              <p class="card-sub">Riesgo 5% de la cuenta por operación · asegurar ganancias · igual en MEXC 0% y Futuros</p>
             </div>
           </div>
-          <p id="pf-size-setting" style="font-weight:700;color:var(--gold-bright)">Riesgo por operación: $5 (si toca el stop)</p>
-          <p id="pf-size-setting-fut" style="font-weight:700;color:var(--gold-bright)">MEXC 0% y Futuros 0.05%: igual, $5 de riesgo por operación</p>
-          <p class="pf-note">El tamaño de cada operación se calcula para que, si el precio llega al stop inicial (3 × ATR desde la entrada), la pérdida sea de unos $5, antes de comisiones y deslizamiento. Si el stop está cerca, la operación es grande; si está lejos, es pequeña. Por eso muchas operaciones usan más dinero que la cuenta: eso es apalancamiento en papel, y en MEXC Spot real no se puede. Máximo 4 operaciones abiertas a la vez. Si la cuenta baja de $5 no abre operaciones nuevas, y si llega a $0 o menos queda como "Cuenta quemada" y deja de operar.</p>
+          <p id="pf-size-setting" style="font-weight:700;color:var(--gold-bright)">Riesgo por operación: 5% de la cuenta (ahora $5.00)</p>
+          <p id="pf-size-setting-fut" style="font-weight:700;color:var(--gold-bright)">MEXC 0% y Futuros 0.05%: igual, 5% de la cuenta por operación · asegurar ganancias</p>
+          <p class="pf-note">Cada operación arriesga 5% de la cuenta actual: el tamaño = 5% de la cuenta ÷ distancia al stop inicial (3 × ATR). Si la cuenta tiene $100, arriesga $5; si baja a $60, arriesga $3. Así la cuenta no se quema. Máximo 4 operaciones abiertas a la vez; puede usar apalancamiento en papel (en MEXC Spot real no se puede). Si la cuenta baja de $5 no abre operaciones nuevas.</p><p class="pf-note"><b>Asegurar ganancias:</b> Futuros: al llegar a +1R (R = distancia al stop inicial) el stop pasa a breakeven y luego sigue al precio a 2 × ATR. MEXC: al llegar a +1R el stop sube a breakeven, y en +2R vende la mitad; el resto sigue con el trailing 3 × ATR, nunca por debajo de breakeven.</p>
         </section>
         <section class="card">
           <div class="card-header">
@@ -295,7 +295,7 @@
         <article class="kpi-card">
           <span class="kpi-label">Velas Operadas</span>
           <div id="live-bars-count" class="kpi-value mono">0</div>
-          <div class="kpi-sub">Inicio 31 dic 00:00 AST</div>
+          <div class="kpi-sub">Prueba en vivo desde 1 ene 2027, 10:00 a. m. · $100</div>
         </article>
       </section>
 
@@ -318,7 +318,7 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">Aporte de la moneda (En Vivo)</h3>
-            <p class="card-sub">Repetición determinística desde 31 dic 2026 00:00 AST</p>
+            <p class="card-sub">Prueba en vivo desde 1 ene 2027, 10:00 a. m. · $100</p>
           </div>
           <span class="gold-pill mono">cuenta $100</span>
         </div>
@@ -461,8 +461,8 @@
             <strong>Bollinger 20,2 · EMA 800</strong>
           </div>
         </div>
-        <p id="strat-size-setting" style="font-weight:700;color:var(--gold-bright)">Riesgo por operación: $5 (si toca el stop)</p>
-        <p class="pf-note" style="margin-bottom:12px">El tamaño se calcula para perder unos $5 si el precio toca el stop inicial (3 × ATR). Máximo 4 operaciones abiertas a la vez. Puede usar apalancamiento en papel. Si la cuenta baja de $5 no abre nuevas; si llega a $0 queda "Cuenta quemada".</p>
+        <p id="strat-size-setting" style="font-weight:700;color:var(--gold-bright)">Riesgo por operación: 5% de la cuenta (ahora $5.00)</p>
+        <p class="pf-note" style="margin-bottom:12px">El tamaño se calcula para perder cerca del 5% de la cuenta si el precio toca el stop inicial (3 × ATR). Máximo 4 operaciones abiertas a la vez. Puede usar apalancamiento en papel. Si la cuenta baja de $5 no abre nuevas. Incluye asegurar ganancias (ver reglas).</p>
         <ul id="strat-rules-list" class="rules-list"></ul>
       </section>
 
@@ -515,7 +515,7 @@
     <footer class="app-footer">
       <p style="opacity:.55;font-size:11px">Gráficos: <a href="https://www.tradingview.com/" target="_blank" rel="noopener" style="color:inherit">TradingView Lightweight Charts</a></p>
       <p>Bollinger Pro · Bot de papel · Datos públicos de Binance · Sin asesoría financiera · <a href="../" style="color:inherit">Ir al bot Red Pill</a></p>
-      <p class="mono">Inicio determinístico: 2026-12-31 00:00 America/Santo_Domingo</p>
+      <p class="mono">Prueba en vivo desde 1 ene 2027, 10:00 a. m. · $100 (America/Santo_Domingo)</p>
     </footer>
   </div>
 
@@ -530,10 +530,10 @@
     </div>
   </div>
 
-  <script src="./strategies.js?v=20270101d"></script>
-  <script src="./engine.js?v=20270101d"></script>
-  <script src="./app.js?v=20270101d"></script>
-  <script src="./shared.js?v=20270101d"></script>
-  <script src="./portfolio.js?v=20270101d"></script>
+  <script src="./strategies.js?v=20270101e"></script>
+  <script src="./engine.js?v=20270101e"></script>
+  <script src="./app.js?v=20270101e"></script>
+  <script src="./shared.js?v=20270101e"></script>
+  <script src="./portfolio.js?v=20270101e"></script>
 </body>
 </html>
