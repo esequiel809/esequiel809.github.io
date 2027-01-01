@@ -99,6 +99,8 @@
     for (let i = 0; i < n; i++) {
       atrPct[i] = c[i] > 0 ? atr[i] / c[i] : 0;
       if (i === 0) continue;
+      // No signals until every indicator has enough history.
+      if (i < P.emaLen - 1 || ![bbUpper[i], bbUpper[i - 1], bbLower[i], bbLower[i - 1], ema800[i], volMa[i], atr[i], adx[i]].every(Number.isFinite)) continue;
       const volOk = v[i] > P.volMult * volMa[i];
       const strong = adx[i] > P.adxMin;
       const moving = atrPct[i] >= P.minAtrPct;

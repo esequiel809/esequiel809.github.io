@@ -1,4 +1,4 @@
-// Portafolio: 12 criptos con UNA cuenta de papel compartida de $100 por temporalidad y cuenta.
+// Portafolio: 13 criptos con UNA cuenta de papel compartida de $100 por temporalidad y cuenta.
 // La simulación compartida vive en shared.js (RPShared.simulateShared).
 (function () {
   "use strict";
@@ -6,9 +6,9 @@
   const state = window.__BB_STATE__;
   const COINS = I.COINS;
   const COIN_NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", BNB: "BNB", XRP: "XRP", DOGE: "Dogecoin",
-    ADA: "Cardano", AVAX: "Avalanche", LINK: "Chainlink", DOT: "Polkadot", LTC: "Litecoin", TRX: "TRON" };
+    ADA: "Cardano", AVAX: "Avalanche", LINK: "Chainlink", DOT: "Polkadot", LTC: "Litecoin", TRX: "TRON", PROVE: "Succinct" };
   const COIN_COLORS = { BTC: "#F7931A", ETH: "#8C9EFF", SOL: "#14F195", BNB: "#F3BA2F", XRP: "#9AA5B1", DOGE: "#C2A633",
-    ADA: "#3CC8C8", AVAX: "#E84142", LINK: "#2A5ADA", DOT: "#E6007A", LTC: "#BFBBBB", TRX: "#FF060A" };
+    ADA: "#3CC8C8", AVAX: "#E84142", LINK: "#2A5ADA", DOT: "#E6007A", LTC: "#BFBBBB", TRX: "#FF060A", PROVE: "#A855F7" };
 
   const pf = { data: {}, shared: {}, loading: false, loadedKey: null, errors: {}, eqChart: null, eqSeries: null, runId: 0, inflight: {} };
 
@@ -25,7 +25,7 @@
     return "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   function logo(sym) {
-    return '<span class="coin-logo" style="--coin:' + COIN_COLORS[sym] + '">' + sym.slice(0, sym.length > 3 ? 4 : 3) + "</span>";
+    return '<span class="coin-logo" style="--coin:' + COIN_COLORS[sym] + '">' + (sym === "PROVE" ? "PRO" : sym.slice(0, sym.length > 3 ? 4 : 3)) + "</span>";
   }
 
   async function runPool(items, limit, fn) {
@@ -39,7 +39,7 @@
     await Promise.all(workers);
   }
 
-  // Load all 12 coins for tf and run the shared-account simulation for tf x acc.
+  // Load all 13 coins for tf and run the shared-account simulation for tf x acc.
   // ---- Manual closes (saved on this device) ----
   const MANUAL_KEY = "bb_manual_closes_v1";
   function loadManual() {
@@ -79,7 +79,7 @@
         done++;
         if (state.view === "portfolio" && state.tf === tf) {
           const lt = el("pf-loading-text");
-          if (lt) lt.textContent = "Cargando " + done + "/12 monedas…";
+          if (lt) lt.textContent = "Cargando " + done + "/" + COINS.length + " monedas…";
         }
       });
       return simulateInto(tf, acc);
@@ -233,6 +233,9 @@
 
   function posHtml(c) {
     if (!c.pos) {
+      if (c.data.ind.n < window.BBEngine.P.emaLen) {
+        return '<span class="pf-flat">Esperando historial (' + c.data.ind.n + '/' + window.BBEngine.P.emaLen + ' velas)</span>';
+      }
       let s = '<span class="pf-flat">Sin posición</span>';
       if (c.pending !== 0) s += ' <span class="pf-pending">· señal pendiente</span>';
       return s;
@@ -931,7 +934,7 @@
     if (!grid || !window.__BB_PORTFOLIO__) return;
     const data = window.__BB_PORTFOLIO__.pf.data;
     const coins = window.__BB_INTERNALS__.COINS.map(sy => data[sy + "|15m"]).filter(Boolean);
-    if (coins.length < 12) return;
+    if (coins.length < window.__BB_INTERNALS__.COINS.length) return;
     const list = window.__BB_INTERNALS__.COINS.map(sy => ({ sym: sy, ind: data[sy + "|15m"].ind }));
     const mexc = replay(list, window.BB_STRATEGIES["15m"].MEXC_0);
     const fut = replay(list, window.BB_STRATEGIES["15m"]["Futures_0.05"]);
@@ -939,7 +942,7 @@
     grid.innerHTML =
       '<div class="dec-item"><span>MEXC 0% · riesgo 5% + asegurar ganancias</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
       '<div class="dec-item"><span>Operaciones</span><b class="mono">' + mexc.trades + '</b><small>Win rate ' + mexc.winPct.toFixed(1) + '%</small></div>' +
-      '<div class="dec-item"><span>Caída máxima</span><b class="mono">' + mexc.maxDd.toFixed(2) + '%</b><small>' + mexc.posCoins + ' de 12 monedas en ganancia</small></div>' +
+      '<div class="dec-item"><span>Caída máxima</span><b class="mono">' + mexc.maxDd.toFixed(2) + '%</b><small>' + mexc.posCoins + ' de ' + list.length + ' monedas en ganancia</small></div>' +
       '<div class="dec-item"><span>Futuros 0.05% · riesgo 5% + asegurar ganancias</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
     document.getElementById("dec-sub").textContent = "1 al 31 de diciembre de 2026 · cuenta compartida de $100, calculado por esta app";
     done = true;

@@ -1,4 +1,4 @@
-// BOLLINGER PRO · bot de papel automático 15m (12 criptos)
+// BOLLINGER PRO · bot de papel automático 15m (13 criptos)
 (function () {
   "use strict";
 
@@ -36,7 +36,7 @@
     tp_manual: "TP manual"
   };
 
-  const COINS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX"];
+  const COINS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX", "PROVE"];
 
   const state = {
     symbol: "BTC",
@@ -153,7 +153,7 @@
       const arr = JSON.parse(raw);
       if (!Array.isArray(arr) || arr.length < 50) return null;
       const cfg = TF_CFG[tf];
-      if (arr[0][0] > cfg.histStart + cfg.ms) return null;
+      if (symbol !== "PROVE" && arr[0][0] > cfg.histStart + cfg.ms) return null;
       return arr.map(r => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], volume: r[5] }));
     } catch (_) { return null; }
   }
@@ -651,6 +651,10 @@
     const { ind } = data;
     const i = ind.n - 1;
     if (i < 1) { box.innerHTML = ""; return; }
+    if (ind.n < ENGINE.P.emaLen) {
+      box.innerHTML = '<span class="bb-check-title">' + state.symbol + ': historial insuficiente (' + ind.n + '/' + ENGINE.P.emaLen + ' velas). Sin señales hasta que los indicadores estén listos.</span>';
+      return;
+    }
     const f = (v, d) => Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
     const dec = ind.c[i] >= 1000 ? 2 : ind.c[i] >= 1 ? 3 : 5;
     const items = [
@@ -667,7 +671,7 @@
     document.querySelectorAll(".lg-short-item").forEach(e => { e.style.display = state.acc === "Futures_0.05" ? "" : "none"; });
   }
 
-  // Shared $100 account (all 12 coins) for the current tf x account, provided by portfolio.js.
+  // Shared $100 account (all 13 coins) for the current tf x account, provided by portfolio.js.
   function sharedFor(tf, acc, sym) {
     const api = window.__BB_SHARED_API__;
     if (!api) return null;
