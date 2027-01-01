@@ -260,10 +260,15 @@
     const chgEl = document.getElementById("live-change");
     const syncEl = document.getElementById("last-sync");
 
-    if (state.livePrice !== null) {
-      priceEl.textContent = formatUSD(state.livePrice, 2);
+    if (state.livePrice !== null && state.livePrice !== undefined) {
+      const lp = state.livePrice;
+      priceEl.textContent = formatUSD(lp, lp >= 100 ? 2 : lp >= 1 ? 4 : lp >= 0.01 ? 5 : 7);
+    } else {
+      priceEl.textContent = "$--";
     }
-    if (state.liveChangePct !== null) {
+    if (state.liveChangePct === null || state.liveChangePct === undefined) {
+      chgEl.textContent = "--%"; chgEl.className = "ticker-change mono";
+    } else {
       chgEl.textContent = formatSignedPct(state.liveChangePct, 2);
       chgEl.className = "ticker-change mono " + (state.liveChangePct >= 0 ? "pos" : "neg");
     }
@@ -1114,6 +1119,7 @@
   window.__BB_STATE__ = state;
   window.__BB_INTERNALS__ = { loadTimeframeData, computeViewModels, COINS, BOT_START_MS, TF_CFG, formatUSD, formatSignedUSD, formatSignedPct, pnlClass, fmtDateTimeAST, REASON_ES };
   window.__BB_REFRESH__ = refreshCurrentView;
+  window.__BB_RENDER_TICKER__ = function () { try { updateSymbolLabels(); renderTicker(); } catch (_) {} };
   Object.defineProperty(window, "__BB_CHART_LINES__", { get: () => ({
     lines: positionLines.map(l => Object.assign({}, l.options())),
     overlay: [...document.querySelectorAll("#chart-level-overlay .chart-level-label")].map(e => ({ text: e.textContent, top: e.style.top, display: e.style.display }))

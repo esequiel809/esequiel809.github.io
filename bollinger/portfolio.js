@@ -475,6 +475,7 @@
     el("portfolio-view").classList.add("hidden");
     el("detail-view").classList.remove("hidden");
     el("detail-coin-name").textContent = sym + " / USDT";
+    if (window.__BB_RENDER_TICKER__) window.__BB_RENDER_TICKER__();
     window.scrollTo(0, 0);
     window.__BB_REFRESH__(false);
   }
