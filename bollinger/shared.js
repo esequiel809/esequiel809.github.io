@@ -1,0 +1,283 @@
+// BOLLINGER PRO · cuenta de papel compartida de $100 para las 12 monedas (15m).
+// Reglas por moneda iguales a la investigación (sim_v2.c):
+//  - señal al cierre de la vela, entrada en la apertura de la siguiente;
+//  - MEXC: long, stop inicial 3 ATR (ATR de la vela de señal), trailing 3 ATR desde el máximo (solo sube),
+//    cierre por tiempo a las 192 velas (48h) al cierre;
+//  - Futuros (#2): long + short, SL fijo 3 ATR, salida por señal contraria en la apertura siguiente, 160 velas máx.;
+//  - en cada vela el stop se revisa primero, con el mínimo (long) o máximo (short); si abre más allá del stop, sale al open.
+// Costos: retorno = salida·(1-costo) / entrada·(1+costo) - 1 (MEXC 0.02%, Futuros 0.07% por lado).
+// Tamaño: cada operación nueva usa 25% del balance total actual, máximo 4 abiertas. Si queda menos libre,
+// usa lo libre si es al menos $5; si no, ignora la señal.
+(function (root) {
+  "use strict";
+  const SIZE_FRACTION = 0.25;
+  const MAX_OPEN = 4;
+  const MIN_REMAINING_CASH = 5;
+  const P = (root.BBEngine || require("./engine.js")).P;
+
+  function retOf(dir, entry, exit, cost) {
+    let r = dir === 1 ? (exit * (1 - cost)) / (entry * (1 + cost)) - 1
+                      : (entry * (1 - cost)) / (exit * (1 + cost)) - 1;
+    if (r < -0.99) r = -0.99;
+    return r;
+  }
+
+  function openPos(sym, s, px, aPrev, notional, cost, strat, i, t) {
+    const a = aPrev > 0 ? aPrev : px * 0.005;
+    const stop = px - s * P.slMult * a;
+    return {
+      sym, dir: s, entry: px, units: notional / px, units0: notional / px, notional, i, t,
+      stop, initStop: stop, stop_reason: "stop", tp: null, tp1: null, partial: false, realized: 0,
+      peak: px, atrEntry: a, trail: strat.exit === "trail",
+      baseStop: stop, baseStopReason: "stop", baseTp: null,
+      userSl: false, userTp: false, edited: false, path: [{ t, stop }]
+    };
+  }
+
+  function closePnl(pos, px, cost) {
+    return pos.notional * retOf(pos.dir, pos.entry, px, cost);
+  }
+
+  function lowerBound(arr, target) {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (arr[mid] < target) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+
+  function simulateShared(coins, strategy, startMs, manualCloses, barMs, overrides, opts) {
+    opts = opts || {};
+    const cost = strategy.cost;
+    const allowShort = !!strategy.allow_short;
+    const trail = strategy.exit === "trail";
+    const exitOpp = !trail;
+    const maxHold = trail ? P.maxHoldTrail : P.maxHoldOpp;
+
+    const C = coins.map(cn => {
+      const ind = cn.ind;
+      const start = lowerBound(ind.t, startMs);
+      const map = new Map();
+      for (let i = start; i < ind.t.length; i++) map.set(ind.t[i], i);
+      return { sym: cn.sym, ind, start, map, pos: null, pending: 0, pendingExit: false,
+               lastClose: null, realized: 0, trades: [], skipped: 0, paths: [] };
+    });
+    const bySym = {};
+    for (const c of C) bySym[c.sym] = c;
+    const timesSet = new Set();
+    for (const c of C) for (const t of c.map.keys()) timesSet.add(t);
+
+    const mc = (manualCloses || []).filter(m => bySym[m.sym] && m.close_t >= startMs && m.price > 0)
+      .slice().sort((a, b) => a.close_t - b.close_t || coins.findIndex(x => x.sym === a.sym) - coins.findIndex(x => x.sym === b.sym));
+    const ov = (overrides || []).filter(m => bySym[m.sym] && m.set_t >= startMs).slice().sort((a, b) => a.set_t - b.set_t);
+    const split = (mc.length > 0 || ov.length > 0) && barMs > 0;
+    const events = [];
+    for (const t of timesSet) {
+      if (split) { events.push([t, 1, "open", t]); events.push([t + barMs, 0, "close", t]); }
+      else events.push([t, 0, "bar", t]);
+    }
+    if (split) for (const m of mc) events.push([m.close_t, 2, "manual", m]);
+    if (split) for (const m of ov) events.push([m.set_t, 2, "override", m]);
+    events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+    let bal = 100;
+    const curve = [];
+    const contrib = [];
+    const locked = () => C.reduce((a, c) => a + (c.pos ? c.pos.notional : 0), 0);
+    const unreal = (pos, px) => closePnl(pos, px, cost);
+    function equityAtOpen(T) {
+      let eq = bal;
+      for (const c of C) {
+        if (!c.pos) continue;
+        const i = c.map.get(T);
+        const px = i !== undefined ? c.ind.o[i] : c.lastClose;
+        eq += unreal(c.pos, px);
+      }
+      return eq;
+    }
+    function record(c, pos, px, i, T, reason) {
+      const pnl = closePnl(pos, px, cost);
+      bal += pnl;
+      c.realized += pnl;
+      pos.path.push({ t: T, stop: pos.stop, exit: true });
+      c.paths.push({ dir: pos.dir, entry_t: pos.t, exit_t: T, entry: pos.entry, exit: px, path: pos.path, reason });
+      c.trades.push({ sym: c.sym, dir: pos.dir, entry_i: pos.i, exit_i: i, entry_t: pos.t, exit_t: T,
+        entry: pos.entry, exit: px, pnl, ret: pnl / pos.notional, reason, partial: false,
+        notional: pos.notional, balance: bal });
+    }
+
+    function phaseOpen(T) {
+      for (const c of C) {
+        const i = c.map.get(T);
+        if (i === undefined) continue;
+        const { o, atr } = c.ind;
+        if (c.pendingExit && c.pos) {
+          record(c, c.pos, o[i], i, T, "opposite_signal");
+          c.pos = null;
+        }
+        c.pendingExit = false;
+        const s = c.pending; c.pending = 0;
+        if (s !== 0 && c.pos === null && (s === 1 || allowShort)) {
+          const eq = equityAtOpen(T);
+          let notional = eq * SIZE_FRACTION;
+          const avail = bal - locked();
+          const openCount = C.reduce((n, x) => n + (x.pos ? 1 : 0), 0);
+          if (openCount >= MAX_OPEN) { c.skipped++; continue; }
+          if (avail < notional) notional = avail >= MIN_REMAINING_CASH ? avail : 0;
+          if (notional > 1e-9) {
+            const aPrev = i > 0 ? atr[i - 1] : 0;
+            if (o[i] > 0) c.pos = openPos(c.sym, s, o[i], aPrev, notional, cost, strategy, i, T);
+          } else c.skipped++;
+        }
+      }
+    }
+
+    function phaseManage(T) {
+      for (const c of C) {
+        const i = c.map.get(T);
+        if (i === undefined) continue;
+        const { o, h, l, c: cl, atr, sig } = c.ind;
+        if (c.pos) {
+          const pos = c.pos;
+          const dr = pos.dir;
+          const op = o[i], hi = h[i], lo = l[i];
+          const adverse = dr === 1 ? lo : hi;
+          const favor = dr === 1 ? hi : lo;
+          let exited = false;
+          pos.path.push({ t: T, stop: pos.stop });
+          // 1) Stop primero (mínimo de la vela para long, máximo para short)
+          if (pos.stop !== null && isFinite(pos.stop) && (adverse - pos.stop) * dr <= 0) {
+            const stopOpen = (pos.userSl && pos.editBar === T && pos.editTime > T) ? pos.stop : op;
+            const px = (stopOpen - pos.stop) * dr <= 0 ? stopOpen : pos.stop;
+            const reason = pos.userSl && pos.stop_reason === "sl_manual" ? "sl_manual"
+              : (trail && (pos.stop - pos.initStop) * dr > 1e-12 ? "trailing_stop" : "stop");
+            record(c, pos, px, i, T, reason);
+            c.pos = null; exited = true;
+          }
+          // 2) TP puesto por el usuario (la estrategia no tiene TP fijo)
+          if (!exited && pos.userTp && pos.tp !== null && (favor - pos.tp) * dr >= 0) {
+            const tpOpen = (pos.editBar === T && pos.editTime > T) ? pos.tp : op;
+            const px = (tpOpen - pos.tp) * dr >= 0 ? tpOpen : pos.tp;
+            record(c, pos, px, i, T, "tp_manual");
+            c.pos = null; exited = true;
+          }
+          // 3) Trailing: se actualiza después de revisar el stop, con el máximo de esta vela
+          if (!exited && trail) {
+            if ((favor - pos.peak) * dr > 0) pos.peak = favor;
+            const a = atr[i] > 0 ? atr[i] : cl[i] * 0.005;
+            const ns = pos.peak - dr * P.trailMult * a;
+            if (pos.baseStop === null || (ns - pos.baseStop) * dr > 0) { pos.baseStop = ns; pos.baseStopReason = "trailing_stop"; }
+            if (!pos.userSl && (ns - pos.stop) * dr > 0) { pos.stop = ns; pos.stop_reason = "trailing_stop"; }
+            else if (pos.userSl && pos.stop !== null && (ns - pos.stop) * dr > 0 && (pos.baseStop - pos.stop) * dr >= 0) {
+              // el trailing de la estrategia ya superó el SL manual: lo sigue
+              pos.stop = ns; pos.stop_reason = "trailing_stop"; pos.userSl = false;
+            }
+          }
+          // 4) Tiempo máximo
+          if (!exited && c.pos && maxHold > 0 && (i - pos.i + 1) >= maxHold) {
+            record(c, pos, cl[i], i, T + (barMs || 0), "time_stop");
+            c.pos = null;
+          }
+        }
+        // Señal al cierre
+        const s = sig[i];
+        if (c.pos === null) {
+          if (s === 1) c.pending = 1;
+          else if (s === -1 && allowShort) c.pending = -1;
+        } else if (exitOpp) {
+          if (c.pos.dir === 1 && s === -1) { c.pendingExit = true; if (allowShort) c.pending = -1; }
+          else if (c.pos.dir === -1 && s === 1) { c.pendingExit = true; c.pending = 1; }
+        }
+        c.lastClose = cl[i];
+      }
+    }
+
+    function markCurve(T) {
+      let eq = bal;
+      const row = [];
+      for (const c of C) {
+        let x = c.realized;
+        if (c.pos) { const u = unreal(c.pos, c.lastClose); eq += u; x += u; }
+        row.push(x);
+      }
+      curve.push({ time: T, equity: eq });
+      contrib.push(row);
+    }
+
+    function applyManual(m) {
+      const c = bySym[m.sym];
+      if (!c.pos || c.pos.t !== m.entry_t) return;
+      let i = c.pos.i;
+      for (let k = c.start; k < c.ind.t.length; k++) { if (c.ind.t[k] <= m.close_t) i = k; else break; }
+      record(c, c.pos, m.price, i, m.close_t, "manual");
+      c.pos = null;
+      c.pending = 0; c.pendingExit = false;
+    }
+
+    function applyOverride(m) {
+      const c = bySym[m.sym];
+      const pos = c.pos;
+      if (!pos || pos.t !== m.entry_t) return;
+      pos.userSl = false; pos.userTp = false;
+      pos.stop = pos.baseStop; pos.stop_reason = pos.baseStopReason; pos.tp = null;
+      if (!m.restore) {
+        if (m.slEdited && m.sl > 0) { pos.userSl = true; pos.stop = m.sl; pos.stop_reason = "sl_manual"; }
+        if (m.tpEdited && m.tp > 0) { pos.userTp = true; pos.tp = m.tp; }
+      }
+      pos.edited = pos.userSl || pos.userTp;
+      const anchor = c.ind.t.length ? c.ind.t[c.ind.t.length - 1] : startMs;
+      pos.editBar = anchor + Math.floor((m.set_t - anchor) / barMs) * barMs;
+      pos.editTime = m.set_t;
+    }
+
+    for (const ev of events) {
+      const T = ev[3];
+      if (ev[2] === "bar") { phaseOpen(T); phaseManage(T); markCurve(T); }
+      else if (ev[2] === "open") phaseOpen(T);
+      else if (ev[2] === "close") { phaseManage(T); markCurve(T); }
+      else if (ev[2] === "manual") applyManual(ev[3]);
+      else if (ev[2] === "override") applyOverride(ev[3]);
+    }
+
+    const lastCurveT = curve.length ? curve[curve.length - 1].time : startMs;
+    if (split && mc.some(m => m.close_t > lastCurveT)) {
+      let eq = bal;
+      const row = [];
+      for (const c of C) {
+        let x = c.realized;
+        if (c.pos) { const u = unreal(c.pos, c.lastClose); eq += u; x += u; }
+        row.push(x);
+      }
+      curve.push({ time: Math.max(...mc.map(m => m.close_t)), equity: eq });
+      contrib.push(row);
+    }
+
+    let trades = 0, wins = 0, open = 0;
+    const perCoin = {};
+    for (const c of C) {
+      const w = c.trades.filter(t => t.pnl > 0).length;
+      trades += c.trades.length; wins += w;
+      if (c.pos) open++;
+      perCoin[c.sym] = { sym: c.sym, trades: c.trades, n: c.trades.length, wins: w,
+        winPct: c.trades.length ? w / c.trades.length * 100 : 0,
+        realized: c.realized, pnl: c.realized + (c.pos ? unreal(c.pos, c.lastClose) : 0),
+        position: c.pos, pending: c.pending || (c.pendingExit ? 0 : 0), pendingExit: c.pendingExit,
+        skipped: c.skipped, lastClose: c.lastClose, start: c.start, paths: c.paths };
+    }
+    const equity = curve.length ? curve[curve.length - 1].equity : 100;
+    return { balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
+             winPct: trades ? wins / trades * 100 : 0, open, perCoin, allTrades: C.flatMap(c => c.trades) };
+  }
+
+  function levelInfo(pos, price) {
+    if (price === null || price === undefined || !isFinite(price)) return null;
+    const pct = (price - pos.entry) / pos.entry * pos.dir * 100;
+    const usd = pos.notional * retOf(pos.dir, pos.entry, price, pos.cost || 0);
+    // sin costos para mostrar el movimiento bruto en dólares
+    const gross = pos.units * (price - pos.entry) * pos.dir;
+    return { usd: gross, pct, net: usd };
+  }
+  function targetPrice(pos) { return pos && pos.tp !== null && pos.tp !== undefined ? pos.tp : null; }
+
+  const api = { simulateShared, levelInfo, targetPrice, SIZE_FRACTION, MAX_OPEN };
+  root.BBShared = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof window !== "undefined" ? window : globalThis);
