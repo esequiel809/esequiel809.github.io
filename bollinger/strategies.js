@@ -56,10 +56,10 @@
         ]
       },
       "Futures_ProPlus": {
-        id: "Futures_ProPlus", proPlus: true, coolHours: 12, ddCut: 0.2, ddRisk: 0.025, lock: "trail", size_fraction: 0.25, entry_timing: "confirmed",
+        id: "Futures_ProPlus", proPlus: true, coolHours: 0, ddCut: 0.2, ddRisk: 0.025, lock: "trail", size_fraction: 0.25, entry_timing: "confirmed",
         name: "Futuros Pro+ (libros)", label: "Bollinger breakout · señal contraria / SL 3 ATR",
         shortName: "Futuros Pro+",
-        scenario: "Futuros 1x largo + corto · comisión 0.05% + 0.02% deslizamiento por lado (sin funding) · 3 reglas de los libros",
+        scenario: "Futuros 1x largo + corto · comisión 0.05% + 0.02% deslizamiento por lado (sin funding) · 2 reglas de los libros, sin pausa",
         allow_short: true,
         direction: "Long + Short",
         fee_per_side: 0.0005,
@@ -67,10 +67,9 @@
         cost: 0.0007,
         exit: "opp",
         rules_es: [
-          "Igual que Futuros 0.05%, con 3 reglas de los libros para perder menos.",
-          "Regla extra 1 (disciplina): después de una operación perdedora, la cuenta entera espera 12 horas antes de abrir otra.",
-          "Regla extra 2 (tendencia semanal): solo compra (long) si la última semana terminada cerró por encima de su promedio de 10 semanas; solo vende en corto si cerró por debajo.",
-          "Regla extra 3 (proteger la cuenta): si la cuenta cae 20% desde su máximo, las operaciones nuevas arriesgan 2.5% en vez de 5%, hasta que se recupere (vuelva a menos de 20% del máximo).",
+          "Igual que Futuros 0.05%, con 2 reglas de los libros para perder menos. Nunca se pausa: después de una pérdida puede volver a entrar enseguida.",
+          "Regla extra 1 (tendencia semanal): solo compra (long) si la última semana terminada cerró por encima de su promedio de 10 semanas; solo vende en corto si cerró por debajo.",
+          "Regla extra 2 (proteger la cuenta): si la cuenta cae 20% desde su máximo, las operaciones nuevas arriesgan 2.5% en vez de 5%, hasta que se recupere (vuelva a menos de 20% del máximo).",
 
           "Long: cierre cruza por encima de la banda superior de Bollinger, volumen > 1.3× promedio, cierre > EMA 800, ADX > 25 y ATR ≥ 0.35%.",
           "Short: cierre cruza por debajo de la banda inferior de Bollinger, volumen > 1.3× promedio, cierre < EMA 800, ADX > 25 y ATR ≥ 0.35%.",

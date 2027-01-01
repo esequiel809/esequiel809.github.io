@@ -113,7 +113,7 @@ const ast = ms => new Date(ms - 4 * 3600e3).toISOString().slice(0, 16).replace("
     const A = (y, m, d) => Date.UTC(y, m, d, 4);
     const full = JSON.parse(fs.readFileSync("/workspace/strategy-lab/bb-improve/data_full.json", "utf8"));
     const fd = COINS.map(c => ({ sym: c, ind: E.computeIndicators(full[c]) }));
-    for (const [name, s0, e0, ref] of [["Ene–oct 2026", A(2026, 0, 1), A(2026, 10, 1), 468.06], ["Nov–dic 2026 (hasta 31 dic 00:00 AST)", A(2026, 10, 1), A(2026, 11, 31), 455.21], ["Diciembre 2026 (hasta 31 dic 00:00 AST)", A(2026, 11, 1), A(2026, 11, 31), 262.37]]) {
+    for (const [name, s0, e0, ref] of [["Ene–oct 2026", A(2026, 0, 1), A(2026, 10, 1), 115.45], ["Nov–dic 2026 (hasta 31 dic 00:00 AST)", A(2026, 10, 1), A(2026, 11, 31), 262.21], ["Diciembre 2026 (hasta 31 dic 00:00 AST)", A(2026, 11, 1), A(2026, 11, 31), 278.47]]) {
       const r = SH.simulateShared(fd, S.Futures_ProPlus, s0, [], MS, [], { endMs: e0 });
       console.log("   " + name + ": Futuros Pro+ $100 -> $" + r.equity.toFixed(2) + " · trades " + r.trades + " · investigación $" + ref.toFixed(2));
     }

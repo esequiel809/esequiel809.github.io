@@ -336,13 +336,12 @@
     box.innerHTML =
       '<div class="pf-plus-head"><b>Futuros Pro+ · reglas de los libros</b><span>Cuenta aparte, sus propios $100 · prueba en vivo desde 1 ene 2027, 10:00 a. m.</span></div>' +
       '<ol class="pf-plus-rules">' +
-        '<li><b>Pausa de 12 h</b> después de una operación perdedora (toda la cuenta).</li>' +
         '<li><b>Tendencia semanal:</b> solo compra si la última semana cerró arriba de su promedio de 10 semanas; solo vende en corto si cerró abajo.</li>' +
         '<li><b>Protección:</b> si la cuenta cae 20% desde su máximo, arriesga 2.5% en vez de 5% hasta recuperarse.</li>' +
       '</ol>' +
       '<div class="pf-plus-state">' +
         '<div><small>Riesgo ahora</small><b class="mono ' + (rp < 0.05 ? "warn" : "ok") + '">' + riskTxt + ' · $' + usd + '</b><em>' + (p && p.reduced ? "reducido: cayó " + dd + "% desde el máximo $" + p.peakEq.toFixed(2) : "normal · caída desde el máximo " + dd + "%") + '</em></div>' +
-        '<div><small>Pausa</small><b class="' + (p && p.cooling ? "warn" : "ok") + '">' + cool + '</b></div>' +
+        '<div><small>Pausa</small><b class="ok">Nunca se pausa · puede abrir operaciones siempre</b></div>' +
         '<div><small>Tendencia semanal</small><b><span class="ok">↑ ' + up.length + ' suben</span> · <span class="dn">↓ ' + dn.length + ' bajan</span></b><em>' + (up.length ? "compras: " + up.join(" ") : "") + (up.length && dn.length ? " · " : "") + (dn.length ? "cortos: " + dn.join(" ") : "") + '</em></div>' +
       '</div>';
     const a1 = document.getElementById("pf-size-setting");

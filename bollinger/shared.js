@@ -102,7 +102,7 @@
     const LEV = Math.max(1, SIZE_FRACTION * MAX_OPEN); // exposición bruta máxima (1 = sin apalancamiento)
     if (opts.endMs) coins = coins.map(cn => { const ind = cn.ind; const n = lowerBound(ind.t, opts.endMs); if (n >= ind.n) return cn; const cut = {}; for (const k in ind) cut[k] = (ind[k] && ind[k].subarray && k !== "signals") ? ind[k].subarray(0, n) : ind[k]; cut.n = n; return { sym: cn.sym, ind: cut, weekPrior: cn.weekPrior }; });
     const PLUS = !!(strategy && strategy.proPlus);
-    const COOL_MS = PLUS ? (strategy.coolHours || 12) * 3600e3 : 0;
+    const COOL_MS = PLUS ? (strategy.coolHours ?? 0) * 3600e3 : 0;
     const DD_CUT = PLUS ? (strategy.ddCut || 0.2) : 0;
     const DD_RISK = PLUS ? (strategy.ddRisk || 0.025) : RISK_PCT;
     let coolUntil = -1, peakEq = 100;
@@ -162,7 +162,7 @@
       const pnl = pnlPart + (pos.partialPnl || 0);
       pos.path.push({ t: T, stop: pos.stop, exit: true });
       c.paths.push({ dir: pos.dir, entry_t: pos.t, exit_t: T, entry: pos.entry, exit: px, path: pos.path, reason });
-      if (PLUS && !(pnl > 0)) coolUntil = Math.max(coolUntil, T + COOL_MS); // enfriamiento de toda la cuenta tras una pérdida
+      if (PLUS && COOL_MS > 0 && !(pnl > 0)) coolUntil = Math.max(coolUntil, T + COOL_MS); // enfriamiento de toda la cuenta tras una pérdida
       c.trades.push({ sym: c.sym, dir: pos.dir, entry_i: pos.i, exit_i: i, entry_t: pos.t, exit_t: T,
         entry: pos.entry, exit: px, pnl, ret: pnl / pos.notional, reason, partial: false,
         notional: pos.notional, notional0: pos.units0 * pos.entry, balance: bal, riskUsd: pos.riskUsd,
