@@ -880,12 +880,19 @@
   });
 })();
 
-// ---- Prueba de diciembre 2026 (modelo de la investigación, calculado en el navegador) ----
+// ---- Prueba de diciembre 2026 (mismo modelo que la cuenta en vivo: $100 compartidos, tamaño por cuenta, máx. 4 abiertas) ----
 (function () {
   const DEC_START = Date.UTC(2026, 11, 1), DEC_END = Date.UTC(2027, 0, 1);
+  const MS = 15 * 60 * 1000;
   let done = false;
   function fmt(v) { return "$" + v.toFixed(2); }
   function signed(v) { return (v >= 0 ? "+" : "-") + "$" + Math.abs(v).toFixed(2); }
+  function maxDd(curve) { let pk = -Infinity, dd = 0; for (const p of curve) { if (p.equity > pk) pk = p.equity; const d = pk > 0 ? (pk - p.equity) / pk * 100 : 0; if (d > dd) dd = d; } return dd; }
+  function replay(list, strat) {
+    const r = window.BBShared.simulateShared(list, strat, DEC_START, [], MS, [], { endMs: DEC_END });
+    const coinsUp = Object.values(r.perCoin).filter(c => c.pnl > 1e-12).length;
+    return { final: r.equity, trades: r.trades, winPct: r.winPct, maxDd: maxDd(r.curve), posCoins: coinsUp };
+  }
   window.__BB_DEC_RENDER__ = function () {
     if (done) return;
     const grid = document.getElementById("dec-grid");
@@ -894,17 +901,17 @@
     const coins = window.__BB_INTERNALS__.COINS.map(sy => data[sy + "|15m"]).filter(Boolean);
     if (coins.length < 12) return;
     const list = window.__BB_INTERNALS__.COINS.map(sy => ({ sym: sy, ind: data[sy + "|15m"].ind }));
-    const mexc = window.BBEngine.researchPortfolio(list, window.BB_STRATEGIES["15m"].MEXC_0, DEC_START, DEC_END);
-    const fut = window.BBEngine.researchPortfolio(list, window.BB_STRATEGIES["15m"]["Futures_0.05"], DEC_START, DEC_END);
+    const mexc = replay(list, window.BB_STRATEGIES["15m"].MEXC_0);
+    const fut = replay(list, window.BB_STRATEGIES["15m"]["Futures_0.05"]);
     const cls = v => v >= 0 ? "pos-text" : "neg-text";
     grid.innerHTML =
-      '<div class="dec-item"><span>MEXC 0% · resultado</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
+      '<div class="dec-item"><span>MEXC 0% · 48% por operación</span><b class="mono ' + cls(mexc.final - 100) + '">' + fmt(mexc.final) + '</b><small>$100 → ' + fmt(mexc.final) + ' (' + signed(mexc.final - 100) + ')</small></div>' +
       '<div class="dec-item"><span>Operaciones</span><b class="mono">' + mexc.trades + '</b><small>Win rate ' + mexc.winPct.toFixed(1) + '%</small></div>' +
       '<div class="dec-item"><span>Caída máxima</span><b class="mono">' + mexc.maxDd.toFixed(2) + '%</b><small>' + mexc.posCoins + ' de 12 monedas en ganancia</small></div>' +
-      '<div class="dec-item"><span>Futuros 0.05% · variante #2</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
-    document.getElementById("dec-sub").textContent = "1 al 31 de diciembre de 2026 · calculado por esta app con las mismas reglas de la investigación";
+      '<div class="dec-item"><span>Futuros 0.05% · 25% por operación</span><b class="mono ' + cls(fut.final - 100) + '">' + fmt(fut.final) + '</b><small>' + fut.trades + ' ops · win ' + fut.winPct.toFixed(1) + '% · caída ' + fut.maxDd.toFixed(2) + '%</small></div>';
+    document.getElementById("dec-sub").textContent = "1 al 31 de diciembre de 2026 · cuenta compartida de $100, calculado por esta app";
     done = true;
-    window.__BB_DEC_RESULT__ = { mexc: { final: mexc.final, trades: mexc.trades, winPct: mexc.winPct, maxDd: mexc.maxDd, posCoins: mexc.posCoins },
+    window.__BB_DEC_RESULT__ = { model: "shared", mexc: { final: mexc.final, trades: mexc.trades, winPct: mexc.winPct, maxDd: mexc.maxDd, posCoins: mexc.posCoins },
       fut: { final: fut.final, trades: fut.trades, winPct: fut.winPct, maxDd: fut.maxDd, posCoins: fut.posCoins } };
   };
 })();

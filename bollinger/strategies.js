@@ -3,7 +3,7 @@
   const S = {
     "15m": {
       "MEXC_0": {
-        id: "MEXC_0", entry_timing: "confirmed",
+        id: "MEXC_0", size_fraction: 0.48, entry_timing: "confirmed",
         name: "MEXC Spot 0%", label: "Bollinger breakout · trailing 3 ATR",
         shortName: "MEXC 0%",
         scenario: "Spot solo compra (long) · comisión 0% + 0.02% deslizamiento por lado",
@@ -24,11 +24,12 @@
           "Si pasan 48 horas (192 velas) sin tocar el stop, cierra sola al cierre de esa vela.",
           "No tiene take profit fijo: la ganancia se asegura con el trailing stop que va subiendo.",
           "Conservador: en cada vela primero se revisa si tocó el stop (con el mínimo de la vela).",
-          "Cada operación usa 25% de la cuenta compartida, máximo 4 abiertas a la vez."
+          "Modo agresivo: cada operación usa 48% de la cuenta compartida, máximo 4 abiertas a la vez (hasta 192% de la cuenta: apalancamiento 1.92x en papel).",
+          "Ojo: en MEXC Spot real no se puede usar apalancamiento; el 1.92x solo existe en esta prueba de papel."
         ]
       },
       "Futures_0.05": {
-        id: "Futures_0.05", entry_timing: "confirmed",
+        id: "Futures_0.05", size_fraction: 0.25, entry_timing: "confirmed",
         name: "Futuros 1x 0.05%", label: "Bollinger breakout · señal contraria / SL 3 ATR",
         shortName: "Futuros 0.05%",
         scenario: "Futuros 1x largo + corto · comisión 0.05% + 0.02% deslizamiento por lado (sin funding)",
@@ -46,7 +47,7 @@
           "Stop Loss fijo: 3 × ATR(14) desde la entrada (no es trailing).",
           "Cierra (y da la vuelta) cuando aparece la señal contraria, en la apertura siguiente.",
           "Si pasan 40 horas (160 velas), cierra sola al cierre de esa vela.",
-          "Cada operación usa 25% de la cuenta compartida, máximo 4 abiertas a la vez."
+          "Cada operación usa 25% de la cuenta compartida, máximo 4 abiertas a la vez (sin apalancamiento, 1x). Se queda en 25% porque con más tamaño su caída máxima pasa del 20% permitido."
         ]
       }
     }

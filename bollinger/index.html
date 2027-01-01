@@ -17,7 +17,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0A1F' stroke='%238B5CF6' stroke-width='2'/%3E%3Cpath d='M4 10 Q16 2 28 10' stroke='%2322D3EE' stroke-width='2' fill='none'/%3E%3Cpath d='M4 22 Q16 30 28 22' stroke='%2322D3EE' stroke-width='2' fill='none'/%3E%3Cpath d='M4 16 H28' stroke='%23A78BFA' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="./portfolio.css?v=bb1" />
+  <link rel="stylesheet" href="./portfolio.css?v=20270101c" />
 </head>
 <body>
   <div class="app-shell">
@@ -128,7 +128,7 @@
           <span class="bb-pill mono" id="dec-pill">Dic 2026</span>
         </div>
         <div class="dec-grid" id="dec-grid"></div>
-        <p class="pf-note" id="dec-note">Modelo de la investigación: $100 repartidos en partes iguales entre las 12 monedas ($8.33 cada una). La cuenta en vivo de arriba es distinta: compartida, 25% por operación y máximo 4 abiertas.</p>
+        <p class="pf-note" id="dec-note">Mismo modelo que la cuenta en vivo: $100 compartidos entre las 12 monedas, MEXC 48% por operación (1.92x en papel), Futuros 25%, máximo 4 abiertas. Antes, con 25%, MEXC terminaba diciembre en $105.08.</p>
       </section>
 
       <nav class="pf-tabs" role="tablist" aria-label="Secciones del portafolio">
@@ -147,7 +147,7 @@
         <div class="card-header pf-panel-head">
           <div>
             <h3 class="card-title">Posiciones abiertas · todas las monedas</h3>
-            <p class="card-sub">Cuenta compartida de $100 · cada operación usa 25% de la cuenta · máximo 4 a la vez · precio actual en vivo</p>
+            <p class="card-sub">Cuenta compartida de $100 · MEXC 48% por operación (1.92x en papel) · Futuros 25% · máximo 4 a la vez · precio actual en vivo</p>
           </div>
           <span id="pf-open-total" class="muted-pill mono">0</span>
         </div>
@@ -180,11 +180,12 @@
           <div class="card-header">
             <div>
               <h3 class="card-title">Ajustes · tamaño de las operaciones</h3>
-              <p class="card-sub">Igual para las dos cuentas (MEXC 0% y Futuros 1x)</p>
+              <p class="card-sub">Modo agresivo · MEXC 0% y Futuros tienen tamaños distintos</p>
             </div>
           </div>
-          <p id="pf-size-setting" style="font-weight:700;color:var(--gold-bright)">Tamaño por operación: 25% de la cuenta (~$25)</p>
-          <p class="pf-note">Cada operación nueva usa 25% del balance total actual de la cuenta compartida, con un máximo de 4 operaciones abiertas a la vez. Si queda menos dinero libre, usa ese dinero siempre que sea al menos $5; si ya hay 4 operaciones abiertas o quedan menos de $5, ignora la señal.</p>
+          <p id="pf-size-setting" style="font-weight:700;color:var(--gold-bright)">MEXC 0%: Tamaño por operación: 48% de la cuenta (~$48) · apalancamiento 1.92x en papel</p>
+          <p id="pf-size-setting-fut" style="font-weight:700;color:var(--gold-bright)">Futuros 0.05%: Tamaño por operación: 25% de la cuenta (~$25) · apalancamiento 1x en papel</p>
+          <p class="pf-note">Cada operación nueva usa ese porcentaje del balance total actual de la cuenta compartida, con un máximo de 4 operaciones abiertas a la vez. En MEXC, 4 operaciones de 48% suman hasta 192% de la cuenta (1.92x en papel); en MEXC Spot real no se puede usar apalancamiento. Futuros se queda en 25% porque con más tamaño su caída máxima pasa del 20%. Si ya hay 4 operaciones abiertas o no queda espacio, ignora la señal.</p>
         </section>
         <section class="card">
           <div class="card-header">
@@ -460,8 +461,8 @@
             <strong>Bollinger 20,2 · EMA 800</strong>
           </div>
         </div>
-        <p id="strat-size-setting" style="font-weight:700;color:var(--gold-bright)">Tamaño por operación: 25% de la cuenta (~$25)</p>
-        <p class="pf-note" style="margin-bottom:12px">Cada operación nueva usa 25% del balance total actual de la cuenta compartida, con un máximo de 4 operaciones abiertas a la vez. Si queda menos dinero libre, usa ese dinero siempre que sea al menos $5; si ya hay 4 operaciones abiertas o quedan menos de $5, ignora la señal.</p>
+        <p id="strat-size-setting" style="font-weight:700;color:var(--gold-bright)">Tamaño por operación: 48% de la cuenta (~$48) · apalancamiento 1.92x en papel</p>
+        <p class="pf-note" style="margin-bottom:12px">Cada operación nueva usa ese porcentaje del balance total actual de la cuenta compartida, con un máximo de 4 operaciones abiertas a la vez. MEXC 0%: 48% (hasta 1.92x en papel). Futuros 0.05%: 25% (1x).</p>
         <ul id="strat-rules-list" class="rules-list"></ul>
       </section>
 
@@ -529,10 +530,10 @@
     </div>
   </div>
 
-  <script src="./strategies.js?v=bb1"></script>
-  <script src="./engine.js?v=bb1"></script>
-  <script src="./app.js?v=20270101b"></script>
-  <script src="./shared.js?v=bb1"></script>
-  <script src="./portfolio.js?v=20270101b"></script>
+  <script src="./strategies.js?v=20270101c"></script>
+  <script src="./engine.js?v=20270101c"></script>
+  <script src="./app.js?v=20270101c"></script>
+  <script src="./shared.js?v=20270101c"></script>
+  <script src="./portfolio.js?v=20270101c"></script>
 </body>
 </html>

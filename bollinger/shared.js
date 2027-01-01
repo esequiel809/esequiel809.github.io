@@ -10,7 +10,7 @@
 // usa lo libre si es al menos $5; si no, ignora la señal.
 (function (root) {
   "use strict";
-  const SIZE_FRACTION = 0.25;
+  const DEFAULT_SIZE = 0.25;
   const MAX_OPEN = 4;
   const MIN_REMAINING_CASH = 5;
   const P = (root.BBEngine || require("./engine.js")).P;
@@ -46,6 +46,9 @@
 
   function simulateShared(coins, strategy, startMs, manualCloses, barMs, overrides, opts) {
     opts = opts || {};
+    const SIZE_FRACTION = strategy && strategy.size_fraction > 0 ? strategy.size_fraction : DEFAULT_SIZE;
+    const LEV = Math.max(1, SIZE_FRACTION * MAX_OPEN); // exposición bruta máxima (1 = sin apalancamiento)
+    if (opts.endMs) coins = coins.map(cn => { const ind = cn.ind; const n = lowerBound(ind.t, opts.endMs); if (n >= ind.n) return cn; const cut = {}; for (const k in ind) cut[k] = (ind[k] && ind[k].subarray && k !== "signals") ? ind[k].subarray(0, n) : ind[k]; cut.n = n; return { sym: cn.sym, ind: cut }; });
     const cost = strategy.cost;
     const allowShort = !!strategy.allow_short;
     const trail = strategy.exit === "trail";
@@ -118,7 +121,7 @@
         if (s !== 0 && c.pos === null && (s === 1 || allowShort)) {
           const eq = equityAtOpen(T);
           let notional = eq * SIZE_FRACTION;
-          const avail = bal - locked();
+          const avail = LEV * bal - locked();
           const openCount = C.reduce((n, x) => n + (x.pos ? 1 : 0), 0);
           if (openCount >= MAX_OPEN) { c.skipped++; continue; }
           if (avail < notional) notional = avail >= MIN_REMAINING_CASH ? avail : 0;
@@ -277,7 +280,7 @@
   }
   function targetPrice(pos) { return pos && pos.tp !== null && pos.tp !== undefined ? pos.tp : null; }
 
-  const api = { simulateShared, levelInfo, targetPrice, SIZE_FRACTION, MAX_OPEN };
+  const api = { DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN };
   root.BBShared = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

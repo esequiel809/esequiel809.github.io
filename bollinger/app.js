@@ -779,7 +779,7 @@
           </div>
           <div class="mini-kpi">
             <span>Tamaño</span>
-            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? "25% de la cuenta · máx. 4 a la vez" : strat.position_size_pct + "%"})</strong>
+            <strong class="mono">${formatUSD(p.notional * (p.units / p.units0))} (${sh ? Math.round((strat.size_fraction || 0.25) * 100) + "% de la cuenta · máx. 4 a la vez" : strat.position_size_pct + "%"})</strong>
           </div>
           <div class="mini-kpi">
             <span>Apertura (AST)</span>
@@ -955,7 +955,13 @@
     document.getElementById("strat-timing-pill").textContent = "Cierre de vela 15m";
     document.getElementById("strat-dir").textContent = strat.direction;
     document.getElementById("strat-fee").textContent = (strat.fee_per_side * 100).toFixed(2) + "% + 0.02% desliz.";
-    document.getElementById("strat-size").textContent = "25%";
+    {
+      const f = strat.size_fraction || 0.25, lev = Math.max(1, f * 4);
+      const txt = "Tamaño por operación: " + Math.round(f * 100) + "% de la cuenta (~$" + Math.round(f * 100) + ") · apalancamiento " + (Math.round(lev * 100) / 100) + "x en papel";
+      document.getElementById("strat-size").textContent = Math.round(f * 100) + "%";
+      const sEl = document.getElementById("strat-size-setting");
+      if (sEl) sEl.textContent = txt + (lev > 1 ? " (MEXC Spot real no permite apalancamiento)" : "");
+    }
     document.getElementById("strat-rules-list").innerHTML = strat.rules_es.map(r => `<li>${r}</li>`).join("");
     const rl = document.getElementById("strat-rules-list");
     if (!document.getElementById("binance-warning")) {
