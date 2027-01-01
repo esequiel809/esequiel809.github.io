@@ -606,7 +606,7 @@
     trailSeries.setData(trailPts);
 
     const markers = [];
-    const fut = state.acc === "Futures_0.05";
+    const fut = (state.acc === "Futures_0.05" || state.acc === "Futures_ProPlus");
     if (state.showSignals) {
       for (let i = from; i < n; i++) {
         const sec = Math.floor(closedBars[i].time / 1000);
@@ -668,7 +668,7 @@
     box.innerHTML = '<span class="bb-check-title">Última vela cerrada de ' + state.symbol + ' · ' + fmtDateTimeAST.format(new Date(ind.t[i])) +
       ' AST · condiciones de compra: ' + okCount + '/5' + (ind.longSig[i] ? ' · ¡SEÑAL DE COMPRA!' : '') + '</span>' +
       items.map(x => '<span class="bb-check ' + (x[0] ? "ok" : "no") + '">' + (x[0] ? "✓ " : "✗ ") + x[1] + "</span>").join("");
-    document.querySelectorAll(".lg-short-item").forEach(e => { e.style.display = state.acc === "Futures_0.05" ? "" : "none"; });
+    document.querySelectorAll(".lg-short-item").forEach(e => { e.style.display = (state.acc === "Futures_0.05" || state.acc === "Futures_ProPlus") ? "" : "none"; });
   }
 
   // Shared $100 account (all 13 coins) for the current tf x account, provided by portfolio.js.
@@ -900,7 +900,7 @@
   function renderRecentSignals(data) {
     const { ind, closedBars } = data;
     const list = [];
-    const fut = state.acc === "Futures_0.05";
+    const fut = (state.acc === "Futures_0.05" || state.acc === "Futures_ProPlus");
     for (let i = closedBars.length - 1; i >= 0 && list.length < 8; i--) {
       if (ind.longSig[i]) list.push({ time: closedBars[i].time, dir: 1, kind: "Ruptura Bollinger + filtros", price: closedBars[i].close });
       else if (fut && ind.shortSig[i]) list.push({ time: closedBars[i].time, dir: -1, kind: "Ruptura bajista + filtros", price: closedBars[i].close });
@@ -975,7 +975,7 @@
       const w = document.createElement("div");
       w.id = "binance-warning";
       w.className = "warn-note";
-      w.textContent = "Binance Spot 0.1% no está en este bot: en la investigación esta estrategia perdió pagando 0.1% por lado (diciembre: $100 → $99.61). Por eso solo hay MEXC 0% y Futuros 0.05%.";
+      w.textContent = "Binance Spot 0.1% no está en este bot: en la investigación esta estrategia perdió pagando 0.1% por lado (diciembre: $100 → $99.61). Por eso solo hay MEXC 0%, Futuros 0.05% y Futuros Pro+.";
       rl.parentNode.insertBefore(w, rl.nextSibling);
     }
 

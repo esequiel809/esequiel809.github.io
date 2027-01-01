@@ -224,3 +224,25 @@
 .sltp-error { font-size: 12px; color: #FF8A8A; background: rgba(239,68,68,0.12); border-radius: 9px; padding: 8px 10px; margin-bottom: 10px; }
 .sltp-buttons { display: flex; flex-direction: column; gap: 8px; }
 .sltp-save { color: #ffffff; background: linear-gradient(180deg,#c4b5fd,#6d28d9); border-color: transparent; padding: 11px; font-size: 14px; }
+
+/* Futuros Pro+ (reglas de los libros) */
+.segmented-3 { grid-template-columns: repeat(3, 1fr); }
+.segmented-3 .seg-btn { padding-left: 4px; padding-right: 4px; }
+.seg-btn.seg-plus span { background: linear-gradient(90deg, #FDE68A, #F0ABFC, #67E8F9); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; }
+.seg-btn.seg-plus.active { border-color: rgba(240, 171, 252, 0.7); box-shadow: 0 0 14px rgba(240, 171, 252, 0.25); }
+.acc-plus-note { margin: 8px 2px 0; font-size: 11.5px; line-height: 1.45; color: var(--text-1); padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(240, 171, 252, 0.28); background: linear-gradient(135deg, rgba(253, 230, 138, 0.07), rgba(240, 171, 252, 0.08), rgba(103, 232, 249, 0.07)); }
+.acc-plus-note b { color: #F5D0FE; }
+.pf-plus { margin: 12px 0 4px; padding: 12px; border-radius: 16px; border: 1px solid rgba(240, 171, 252, 0.35); background: linear-gradient(145deg, rgba(253, 230, 138, 0.08), rgba(168, 85, 247, 0.12) 55%, rgba(34, 211, 238, 0.08)); }
+.pf-plus-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.pf-plus-head b { font-size: 14px; color: #F5D0FE; letter-spacing: 0.02em; }
+.pf-plus-head span { font-size: 10.5px; color: var(--gold-bright, #FDE68A); }
+.pf-plus-rules { margin: 0 0 10px; padding-left: 18px; font-size: 11.5px; line-height: 1.45; color: var(--text-1); }
+.pf-plus-rules b { color: #E9D5FF; }
+.pf-plus-state { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.pf-plus-state > div { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border-radius: 11px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(167, 139, 250, 0.22); }
+.pf-plus-state small { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); }
+.pf-plus-state b { font-size: 13px; }
+.pf-plus-state em { font-style: normal; font-size: 10.5px; color: var(--text-2); }
+.pf-plus .ok { color: #6EE7B7; }
+.pf-plus .warn { color: #FCD34D; }
+.pf-plus .dn { color: #FDA4AF; }

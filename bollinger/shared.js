@@ -47,6 +47,45 @@
     return pos.notional * retOf(pos.dir, pos.entry, px, cost);
   }
 
+  // ---- Futuros Pro+ (reglas de los libros), igual que /workspace/strategy-lab/bb-improve (filters.js + sim_ext.js) ----
+  // Tendencia semanal: semanas lunes 00:00 UTC; para cada vela de 15m se usa la última semana COMPLETA (sin mirar el futuro):
+  // cierre semanal > promedio de 10 semanas => +1 (solo long); < => -1 (solo short); sin historia suficiente => 0 (no entra).
+  // priorWeeks (opcional): velas semanales de Binance [openTime, close] anteriores a la primera vela de 15m cargada,
+  // para tener las 10 semanas cuando la app solo carga desde el 1 oct 2026.
+  function weeklyTrend(ind, priorWeeks) {
+    const D = 86400e3;
+    const wk = [];
+    const firstB = ind.n ? Math.floor((ind.t[0] - 4 * D) / (7 * D)) : Infinity;
+    if (priorWeeks && priorWeeks.length && ind.n) {
+      const startsMidWeek = ind.t[0] !== firstB * 7 * D + 4 * D;
+      for (const w of priorWeeks) {
+        const b = Math.floor((w[0] - 4 * D) / (7 * D));
+        // semanas completas antes de la primera semana con datos de 15m; si los 15m empiezan a mitad de semana,
+        // esa primera semana también se toma de la vela semanal (su cierre es el mismo)
+        if (b < firstB || (b === firstB && startsMidWeek)) wk.push({ b, c: w[1], prior: true });
+      }
+    }
+    let cur = null;
+    for (let i = 0; i < ind.n; i++) {
+      const b = Math.floor((ind.t[i] - 4 * D) / (7 * D));
+      if (wk.length && wk[wk.length - 1].prior && wk[wk.length - 1].b === b) continue; // ya cubierta por la vela semanal
+      if (!cur || cur.b !== b) { if (cur) wk.push(cur); cur = { b, c: ind.c[i] }; } else cur.c = ind.c[i];
+    }
+    if (cur) wk.push(cur);
+    const closes = wk.map(x => x.c);
+    const s10 = new Array(closes.length).fill(NaN);
+    let sum = 0;
+    for (let i = 0; i < closes.length; i++) { sum += closes[i]; if (i >= 10) sum -= closes[i - 10]; if (i >= 9) s10[i] = sum / 10; }
+    const tr = wk.map((x, k) => !isFinite(s10[k]) ? 0 : (x.c > s10[k] ? 1 : -1));
+    const out = new Int8Array(ind.n);
+    for (let i = 0; i < ind.n; i++) {
+      const b = Math.floor((ind.t[i] + 900000 - 4 * D) / (7 * D));
+      const k = b - 1 - (wk.length ? wk[0].b : 0);
+      out[i] = wk.length && k >= 0 && k < tr.length ? tr[k] : 0;
+    }
+    return { trend: out, weeks: wk, sma: s10, tr };
+  }
+
   function lowerBound(arr, target) {
     let lo = 0, hi = arr.length;
     while (lo < hi) { const mid = (lo + hi) >>> 1; if (arr[mid] < target) lo = mid + 1; else hi = mid; }
@@ -61,7 +100,13 @@
     const lockPartial = LOCK === "partial";
     const lockTrail = LOCK === "trail";
     const LEV = Math.max(1, SIZE_FRACTION * MAX_OPEN); // exposición bruta máxima (1 = sin apalancamiento)
-    if (opts.endMs) coins = coins.map(cn => { const ind = cn.ind; const n = lowerBound(ind.t, opts.endMs); if (n >= ind.n) return cn; const cut = {}; for (const k in ind) cut[k] = (ind[k] && ind[k].subarray && k !== "signals") ? ind[k].subarray(0, n) : ind[k]; cut.n = n; return { sym: cn.sym, ind: cut }; });
+    if (opts.endMs) coins = coins.map(cn => { const ind = cn.ind; const n = lowerBound(ind.t, opts.endMs); if (n >= ind.n) return cn; const cut = {}; for (const k in ind) cut[k] = (ind[k] && ind[k].subarray && k !== "signals") ? ind[k].subarray(0, n) : ind[k]; cut.n = n; return { sym: cn.sym, ind: cut, weekPrior: cn.weekPrior }; });
+    const PLUS = !!(strategy && strategy.proPlus);
+    const COOL_MS = PLUS ? (strategy.coolHours || 12) * 3600e3 : 0;
+    const DD_CUT = PLUS ? (strategy.ddCut || 0.2) : 0;
+    const DD_RISK = PLUS ? (strategy.ddRisk || 0.025) : RISK_PCT;
+    let coolUntil = -1, peakEq = 100;
+    if (PLUS) coins = coins.map(cn => ({ sym: cn.sym, weekPrior: cn.weekPrior, ind: Object.assign({}, cn.ind, { wtrend: weeklyTrend(cn.ind, cn.weekPrior).trend }) }));
     const cost = strategy.cost;
     const allowShort = !!strategy.allow_short;
     const trail = strategy.exit === "trail";
@@ -117,6 +162,7 @@
       const pnl = pnlPart + (pos.partialPnl || 0);
       pos.path.push({ t: T, stop: pos.stop, exit: true });
       c.paths.push({ dir: pos.dir, entry_t: pos.t, exit_t: T, entry: pos.entry, exit: px, path: pos.path, reason });
+      if (PLUS && !(pnl > 0)) coolUntil = Math.max(coolUntil, T + COOL_MS); // enfriamiento de toda la cuenta tras una pérdida
       c.trades.push({ sym: c.sym, dir: pos.dir, entry_i: pos.i, exit_i: i, entry_t: pos.t, exit_t: T,
         entry: pos.entry, exit: px, pnl, ret: pnl / pos.notional, reason, partial: false,
         notional: pos.notional, notional0: pos.units0 * pos.entry, balance: bal, riskUsd: pos.riskUsd,
@@ -140,13 +186,21 @@
           if (burned || eq <= 0) { burned = true; c.skipped++; continue; }
           if (openCount >= MAX_OPEN) { c.skipped++; continue; }
           if (eq < MIN_EQUITY_NEW) { c.skipped++; continue; }
+          if (PLUS) {
+            if (T < coolUntil) { c.skipped++; c.skipCool = (c.skipCool || 0) + 1; continue; }
+            const wt = c.ind.wtrend[i > 0 ? i - 1 : 0];
+            if ((s === 1 && wt !== 1) || (s === -1 && wt !== -1)) { c.skipped++; c.skipTrend = (c.skipTrend || 0) + 1; continue; }
+          }
           const aPrev = i > 0 ? atr[i - 1] : 0;
           const a = aPrev > 0 ? aPrev : o[i] * 0.005;
           const stopDist = P.slMult * a / o[i]; // distancia al stop inicial, en fracción del precio
-          const notional = stopDist > 0 ? (RISK_PCT * eq) / stopDist : 0;
+          let rp = RISK_PCT;
+          if (PLUS && eq < peakEq * (1 - DD_CUT)) rp = DD_RISK;
+          const notional = stopDist > 0 ? (rp * eq) / stopDist : 0;
           if (notional > 1e-9 && o[i] > 0) {
             c.pos = openPos(c.sym, s, o[i], aPrev, notional, cost, strategy, i, T);
             c.pos.eqAtEntry = eq; c.pos.levAtEntry = notional / eq;
+            if (PLUS) c.pos.riskPctEntry = rp;
           } else c.skipped++;
         }
       }
@@ -253,6 +307,7 @@
         row.push(x);
       }
       if (eq <= 0) burned = true;
+      if (PLUS && eq > peakEq) peakEq = eq;
       curve.push({ time: T, equity: eq });
       contrib.push(row);
     }
@@ -318,7 +373,18 @@
         skipped: c.skipped, lastClose: c.lastClose, start: c.start, paths: c.paths };
     }
     const equity = curve.length ? curve[curve.length - 1].equity : 100;
-    return { burned: burned || equity <= 0, riskPct: RISK_PCT, lock: LOCK, balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
+    let plus = null;
+    if (PLUS) {
+      const reduced = equity < peakEq * (1 - DD_CUT);
+      const lastT = C.reduce((m, c) => Math.max(m, c.ind.n ? c.ind.t[c.ind.n - 1] : m), startMs);
+      const nextOpen = lastT + (barMs || 900000);
+      const trend = {};
+      for (const c of C) trend[c.sym] = c.ind.n ? c.ind.wtrend[c.ind.n - 1] : 0;
+      plus = { riskPct: reduced ? DD_RISK : RISK_PCT, reduced, peakEq, ddFromPeak: peakEq > 0 ? (peakEq - equity) / peakEq : 0,
+               coolUntil, cooling: nextOpen < coolUntil, nextOpen, trend,
+               skippedCool: C.reduce((a, c) => a + (c.skipCool || 0), 0), skippedTrend: C.reduce((a, c) => a + (c.skipTrend || 0), 0) };
+    }
+    return { plus, burned: burned || equity <= 0, riskPct: RISK_PCT, lock: LOCK, balance: bal, equity, curve, contrib, syms: C.map(c => c.sym), trades, wins,
              winPct: trades ? wins / trades * 100 : 0, open, perCoin, allTrades: C.flatMap(c => c.trades) };
   }
 
@@ -332,7 +398,7 @@
   }
   function targetPrice(pos) { return pos && pos.tp !== null && pos.tp !== undefined ? pos.tp : null; }
 
-  const api = { RISK_PCT, DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN };
+  const api = { RISK_PCT, DEFAULT_SIZE, simulateShared, levelInfo, targetPrice, MAX_OPEN, weeklyTrend };
   root.BBShared = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

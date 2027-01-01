@@ -17,7 +17,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0A1F' stroke='%238B5CF6' stroke-width='2'/%3E%3Cpath d='M4 10 Q16 2 28 10' stroke='%2322D3EE' stroke-width='2' fill='none'/%3E%3Cpath d='M4 22 Q16 30 28 22' stroke='%2322D3EE' stroke-width='2' fill='none'/%3E%3Cpath d='M4 16 H28' stroke='%23A78BFA' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="./portfolio.css?v=20270101g" />
+  <link rel="stylesheet" href="./portfolio.css?v=20270101h" />
 </head>
 <body>
   <div class="app-shell">
@@ -78,7 +78,7 @@
 
       <div class="control-group">
         <span class="control-label">Cuenta y comisión</span>
-        <div id="acc-selector" class="segmented segmented-2" role="tablist">
+        <div id="acc-selector" class="segmented segmented-3" role="tablist">
           <button class="seg-btn" data-acc="MEXC_0" role="tab" aria-selected="false">
             <span>MEXC 0%</span>
             <small>Spot</small>
@@ -87,7 +87,12 @@
             <span>Futuros 0.05%</span>
             <small>1x L+S · variante #2</small>
           </button>
+          <button class="seg-btn seg-plus" data-acc="Futures_ProPlus" role="tab" aria-selected="false">
+            <span>Futuros Pro+</span>
+            <small>libros · 3 reglas</small>
+          </button>
         </div>
+        <p class="acc-plus-note" id="acc-plus-note">Las 3 cuentas son de papel, cada una con sus propios $100, y la prueba en vivo de las tres empieza el <b>1 ene 2027, 10:00 a. m.</b> <b>Futuros Pro+</b> es igual a Futuros 0.05% pero con 3 reglas de los libros: <b>1)</b> después de una pérdida espera 12 horas; <b>2)</b> solo opera a favor de la tendencia de la semana; <b>3)</b> si la cuenta cae 20% desde su máximo, arriesga 2.5% en vez de 5% hasta recuperarse.</p>
       </div>
     </section>
 
@@ -530,10 +535,10 @@
     </div>
   </div>
 
-  <script src="./strategies.js?v=20270101g"></script>
-  <script src="./engine.js?v=20270101g"></script>
-  <script src="./app.js?v=20270101g"></script>
-  <script src="./shared.js?v=20270101g"></script>
-  <script src="./portfolio.js?v=20270101g"></script>
+  <script src="./strategies.js?v=20270101h"></script>
+  <script src="./engine.js?v=20270101h"></script>
+  <script src="./app.js?v=20270101h"></script>
+  <script src="./shared.js?v=20270101h"></script>
+  <script src="./portfolio.js?v=20270101h"></script>
 </body>
 </html>
